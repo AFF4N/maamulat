@@ -66,7 +66,14 @@ export async function dispatchWebPush(
     subscriptions.map(async (subStr) => {
       try {
         const sub = JSON.parse(subStr);
-        await webpush.sendNotification(sub, payload);
+        const pushTarget = sub?.keys
+          ? {
+              endpoint: sub.endpoint,
+              expirationTime: sub.expirationTime ?? null,
+              keys: sub.keys
+            }
+          : sub;
+        await webpush.sendNotification(pushTarget, payload);
         sentCount++;
       } catch (err: any) {
         if (err?.statusCode === 404 || err?.statusCode === 410) {

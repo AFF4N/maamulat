@@ -209,7 +209,12 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
       )}
 
       {/* TAB 3: Schedule & Logs */}
-      {activeTab === 'schedule' && <ScheduleTab adminData={adminData} />}
+      {activeTab === 'schedule' && (
+        <ScheduleTab
+          adminData={adminData}
+          onManageReminders={() => setActiveTab('reminders')}
+        />
+      )}
     </div>
   );
 };

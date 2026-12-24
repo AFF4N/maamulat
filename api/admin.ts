@@ -12,6 +12,7 @@ import {
   resetStoredReminders
 } from '../src/utils/redisUtils.js';
 import { initVapid, dispatchWebPush } from '../src/utils/pushUtils.js';
+import { DEFAULT_TIMEZONE, normalizeTimeZone } from '../src/utils/timezoneUtils.js';
 
 
 
@@ -56,7 +57,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // ----------------------------------------------------------------------
   if (req.method === 'GET') {
     let subscriberCount = 0;
-    let subscribersSample: Array<{ endpoint: string; domain: string; platform: string }> = [];
+    let subscribersSample: Array<{ endpoint: string; domain: string; platform: string; timezone?: string }> = [];
     let lastCronLog = null;
     let lastBroadcastLog = null;
     let scheduleConfig = null;
@@ -88,10 +89,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return {
               endpoint: parsed.endpoint.slice(0, 35) + '...',
               domain: url.hostname,
-              platform
+              platform,
+              timezone: normalizeTimeZone(parsed.timezone, DEFAULT_TIMEZONE)
             };
           } catch {
-            return { endpoint: 'Device subscription', domain: 'push-service', platform: 'Web Browser' };
+            return {
+              endpoint: 'Device subscription',
+              domain: 'push-service',
+              platform: 'Web Browser',
+              timezone: DEFAULT_TIMEZONE
+            };
           }
         });
 

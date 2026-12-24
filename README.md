@@ -141,6 +141,20 @@ Install Maamulat as a standalone app on your mobile device or desktop:
 
 ---
 
+## Testing
+
+Run the Vitest suite:
+
+```bash
+npm test
+npm run test:watch
+npm run test:coverage
+```
+
+Tests live in `tests/`: utility and service worker tests in `unit/`, React hook tests in `hooks/`, component interactions in `components/`, and serverless handler tests in `api/`. Shared fixtures and DOM setup are in `tests/fixtures.ts` and `tests/setup.ts`. Coverage reports are written to `coverage/`.
+
+The suite uses simulated browser APIs and mocked network services; it does not require Redis, VAPID credentials, or a running server.
+
 ## 🌐 Deployment
 
 Deploy effortlessly to any static hosting platform:

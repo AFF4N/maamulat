@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useMaamulat } from './hooks/useMaamulat';
 import { AppRouter } from './routes';
+import { syncPushSubscriptionTimezone } from './utils/notificationUtils';
 
 export function App() {
   const maamulat = useMaamulat();
@@ -36,6 +37,11 @@ export function App() {
         document.documentElement.classList.add('standalone');
       }
     }
+  }, []);
+
+  // Keep push subscription timezone in sync if user travels or upgrades
+  useEffect(() => {
+    void syncPushSubscriptionTimezone();
   }, []);
 
   const toggleTheme = () => setIsDark((prev) => !prev);

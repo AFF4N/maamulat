@@ -95,11 +95,25 @@ export const SystemModule: React.FC<SystemModuleProps> = ({ adminData }) => {
             <div>
               <div className="font-bold text-ink-900 dark:text-white">Cron Authorization</div>
               <div className="text-[11px] text-ink-500 dark:text-ink-400">
-                Optional CRON_SECRET header verification for automated invocations
+                Bearer CRON_SECRET header verification for cron-job.org triggers
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-paper-200 dark:bg-ink-700 text-ink-600 dark:text-ink-300">
-              {adminData?.env.cronSecretConfigured ? 'Custom Header Set' : 'Default Vercel Header'}
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                adminData?.env.cronSecretConfigured
+                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              {adminData?.env.cronSecretConfigured ? (
+                <>
+                  <CheckCircle2 className="w-3 h-3" /> Bearer Token Active
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="w-3 h-3" /> Set CRON_SECRET
+                </>
+              )}
             </span>
           </div>
         </div>

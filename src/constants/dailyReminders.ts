@@ -4,7 +4,14 @@ export interface DefaultReminder {
   body: string;
   url: string;
   isDefault?: boolean;
+  scheduleEnabled?: boolean;
+  /** 24-hour Pakistan Standard Time (Asia/Karachi), e.g. "21:00" for 9:00 PM */
+  scheduleTimePkt?: string;
+  /** Days of week (0 = Sun .. 6 = Sat). All 7 days = every day */
+  scheduleDays?: number[];
 }
+
+export const ALL_WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 
 // Curated rotation of daily spiritual reminders, Hadiths, Quranic verses, and Duas
 export const DAILY_REMINDERS: DefaultReminder[] = [
@@ -13,7 +20,10 @@ export const DAILY_REMINDERS: DefaultReminder[] = [
     title: 'معمولات | آج کا محاسبہ 🌙',
     body: "سونے سے پہلے آج کے معمولات و تلاوت کا اندراج یاد سے کر لیں۔ (Don't forget your daily report)",
     url: '/?action=missing-reports',
-    isDefault: true
+    isDefault: true,
+    scheduleEnabled: true,
+    scheduleTimePkt: '21:00',
+    scheduleDays: [...ALL_WEEK_DAYS]
   },
   {
     id: 'rem_2',

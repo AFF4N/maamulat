@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { normalizeTimeZone } from '../src/utils/timezoneUtils.js';
 
 /**
  * Serverless function to manage Web Push subscriptions
@@ -10,7 +11,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { action, subscription, endpoint } = req.body || {};
+    const { action, subscription, endpoint, timezone } = req.body || {};
 
     const redisUrl = process.env.KV_REST_API_URL;
     const redisToken = process.env.KV_REST_API_TOKEN;
@@ -65,12 +66,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       } catch {}
 
-      const subString = JSON.stringify(subscription);
+      const resolvedTimezone = normalizeTimeZone(timezone || subscription.timezone);
+      const subRecord = {
+        ...subscription,
+        timezone: resolvedTimezone
+      };
+      const subString = JSON.stringify(subRecord);
       await fetch(`${redisUrl}/sadd/maamulat_push_subscriptions/${encodeURIComponent(subString)}`, {
         headers: { Authorization: `Bearer ${redisToken}` }
       });
 
-      return res.status(200).json({ success: true, message: 'Subscribed successfully.' });
+      return res.status(200).json({
+        success: true,
+        timezone: resolvedTimezone,
+        message: 'Subscribed successfully.'
+      });
     }
 
     return res.status(400).json({ error: 'Invalid request payload.' });

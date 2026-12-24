@@ -8,10 +8,19 @@ import {
   Check,
   Star,
   Send,
-  Trash2
+  Trash2,
+  Clock,
+  Copy
 } from 'lucide-react';
 import type { ReminderItem } from '../../types';
 import { parseJsonResponse } from '../../../../utils/apiUtils';
+import {
+  ALL_DAYS,
+  WEEKDAY_OPTIONS,
+  formatScheduleDays,
+  formatTimePkt12h,
+  toggleScheduleDay
+} from './scheduleHelpers';
 
 interface RemindersTabProps {
   remindersList: ReminderItem[];
@@ -29,18 +38,32 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
 }) => {
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<{ title: string; body: string; url: string }>({
+  const [editForm, setEditForm] = useState<{
+    title: string;
+    body: string;
+    url: string;
+    scheduleEnabled: boolean;
+    scheduleTimePkt: string;
+    scheduleDays: number[];
+  }>({
     title: '',
     body: '',
-    url: ''
+    url: '',
+    scheduleEnabled: false,
+    scheduleTimePkt: '21:00',
+    scheduleDays: [...ALL_DAYS]
   });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // New reminder form
   const [newTitle, setNewTitle] = useState('');
   const [newBody, setNewBody] = useState('');
   const [newUrl, setNewUrl] = useState('/?action=missing-reports');
+  const [newScheduleEnabled, setNewScheduleEnabled] = useState(false);
+  const [newScheduleTimePkt, setNewScheduleTimePkt] = useState('21:00');
+  const [newScheduleDays, setNewScheduleDays] = useState<number[]>([...ALL_DAYS]);
   const [isAddingReminder, setIsAddingReminder] = useState(false);
   const [sendingReminderIdx, setSendingReminderIdx] = useState<number | null>(null);
 
@@ -49,13 +72,24 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
     setEditForm({
       title: item.title,
       body: item.body,
-      url: item.url || '/?action=missing-reports'
+      url: item.url || '/?action=missing-reports',
+      scheduleEnabled: Boolean(item.scheduleEnabled),
+      scheduleTimePkt: item.scheduleTimePkt || '21:00',
+      scheduleDays:
+        item.scheduleDays && item.scheduleDays.length > 0 ? [...item.scheduleDays] : [...ALL_DAYS]
     });
   };
 
   const handleCancelEditing = () => {
     setEditingId(null);
-    setEditForm({ title: '', body: '', url: '' });
+    setEditForm({
+      title: '',
+      body: '',
+      url: '',
+      scheduleEnabled: false,
+      scheduleTimePkt: '21:00',
+      scheduleDays: [...ALL_DAYS]
+    });
   };
 
   const handleSaveEdit = async (item: ReminderItem, idx: number) => {
@@ -80,7 +114,10 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             title: editForm.title.trim(),
             body: editForm.body.trim(),
             url: editForm.url.trim() || '/?action=missing-reports',
-            isDefault: item.isDefault
+            isDefault: item.isDefault,
+            scheduleEnabled: editForm.scheduleEnabled,
+            scheduleTimePkt: editForm.scheduleTimePkt,
+            scheduleDays: editForm.scheduleDays
           }
         })
       });
@@ -96,6 +133,52 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
     } finally {
       setIsSavingEdit(false);
     }
+  };
+
+  const handleToggleSchedule = async (item: ReminderItem, idx: number) => {
+    setActionInProgressId(item.id || `idx_${idx}`);
+    try {
+      const res = await fetch('/api/admin', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-pin': pin
+        },
+        body: JSON.stringify({
+          action: 'update-reminder',
+          pin,
+          index: idx,
+          reminder: {
+            id: item.id,
+            scheduleEnabled: !item.scheduleEnabled,
+            scheduleTimePkt: item.scheduleTimePkt || '21:00',
+            scheduleDays:
+              item.scheduleDays && item.scheduleDays.length > 0 ? item.scheduleDays : [...ALL_DAYS]
+          }
+        })
+      });
+      const data = await parseJsonResponse(res, 'Failed updating schedule in cloud.');
+      if (res.ok) {
+        await onRefresh();
+      } else {
+        alert(data.error || 'Failed updating schedule');
+      }
+    } catch (e: any) {
+      alert(`Network error: ${e.message}`);
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
+  const handleCopyCronUrl = async (item: ReminderItem) => {
+    if (!item.id) return;
+    const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+    const url = `${origin}/api/cron-remind?id=${encodeURIComponent(item.id)}`;
+    try {
+      await navigator.clipboard?.writeText(url);
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 2000);
+    } catch {}
   };
 
   const handleAddReminder = async () => {
@@ -114,7 +197,10 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
           reminder: {
             title: newTitle.trim(),
             body: newBody.trim(),
-            url: newUrl.trim() || '/?action=missing-reports'
+            url: newUrl.trim() || '/?action=missing-reports',
+            scheduleEnabled: newScheduleEnabled,
+            scheduleTimePkt: newScheduleTimePkt,
+            scheduleDays: newScheduleDays
           }
         })
       });
@@ -123,6 +209,9 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
         setNewTitle('');
         setNewBody('');
         setNewUrl('/?action=missing-reports');
+        setNewScheduleEnabled(false);
+        setNewScheduleTimePkt('21:00');
+        setNewScheduleDays([...ALL_DAYS]);
         await onRefresh();
       } else {
         alert(data.error || 'Failed adding reminder');
@@ -314,6 +403,50 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             className="text-xs font-mono px-3 py-2 rounded-xl border border-paper-300 dark:border-ink-700 bg-paper-50 dark:bg-ink-800 text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-sage-500"
           />
         </div>
+        <div className="p-3 rounded-xl bg-paper-50 dark:bg-ink-800/80 border border-paper-200 dark:border-ink-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <label className="flex items-center gap-2 text-xs font-semibold text-ink-800 dark:text-ink-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={newScheduleEnabled}
+              onChange={(e) => setNewScheduleEnabled(e.target.checked)}
+              className="rounded border-paper-400 text-sage-600 focus:ring-sage-500"
+            />
+            <span>Auto-schedule this reminder</span>
+          </label>
+          {newScheduleEnabled && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="time"
+                  aria-label="New reminder schedule time (Local)"
+                  value={newScheduleTimePkt}
+                  onChange={(e) => setNewScheduleTimePkt(e.target.value)}
+                  className="text-xs font-mono px-2.5 py-1 rounded-lg border border-paper-300 dark:border-ink-700 bg-white dark:bg-ink-850 text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-sage-500"
+                />
+                <span className="text-[10px] font-bold text-ink-500 uppercase">Local Time</span>
+              </div>
+              <div className="flex items-center gap-1">
+                {WEEKDAY_OPTIONS.map((day) => {
+                  const active = newScheduleDays.includes(day.value);
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      onClick={() => setNewScheduleDays((prev) => toggleScheduleDay(prev, day.value))}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-colors ${
+                        active
+                          ? 'bg-sage-600 text-white'
+                          : 'bg-paper-200/70 dark:bg-ink-700 text-ink-500 dark:text-ink-400'
+                      }`}
+                    >
+                      {day.short}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           onClick={handleAddReminder}
@@ -400,6 +533,71 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
                     />
                   </div>
 
+                  <div className="p-3 rounded-xl bg-paper-50 dark:bg-ink-800 border border-paper-200 dark:border-ink-700 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 text-xs font-bold text-ink-800 dark:text-ink-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={editForm.scheduleEnabled}
+                          onChange={(e) =>
+                            setEditForm({ ...editForm, scheduleEnabled: e.target.checked })
+                          }
+                          className="rounded border-paper-400 text-sage-600 focus:ring-sage-500"
+                        />
+                        <span>Auto-Schedule Delivery (User&apos;s Local Time)</span>
+                      </label>
+                      {editForm.scheduleEnabled && (
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="time"
+                            aria-label="Edit reminder schedule time (Local)"
+                            value={editForm.scheduleTimePkt}
+                            onChange={(e) =>
+                              setEditForm({ ...editForm, scheduleTimePkt: e.target.value })
+                            }
+                            className="text-xs font-mono px-2.5 py-1 rounded-lg border border-paper-300 dark:border-ink-700 bg-white dark:bg-ink-850 text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-sage-500"
+                          />
+                          <span className="text-[10px] font-bold text-ink-500 uppercase">Local</span>
+                        </div>
+                      )}
+                    </div>
+                    {editForm.scheduleEnabled && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {WEEKDAY_OPTIONS.map((day) => {
+                          const active = editForm.scheduleDays.includes(day.value);
+                          return (
+                            <button
+                              key={day.value}
+                              type="button"
+                              onClick={() =>
+                                setEditForm({
+                                  ...editForm,
+                                  scheduleDays: toggleScheduleDay(editForm.scheduleDays, day.value)
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-colors ${
+                                active
+                                  ? 'bg-sage-600 text-white'
+                                  : 'bg-paper-200/70 dark:bg-ink-700 text-ink-500 dark:text-ink-400'
+                              }`}
+                            >
+                              {day.short}
+                            </button>
+                          );
+                        })}
+                        {editForm.scheduleDays.length < 7 && (
+                          <button
+                            type="button"
+                            onClick={() => setEditForm({ ...editForm, scheduleDays: [...ALL_DAYS] })}
+                            className="text-[10px] font-semibold text-sage-600 dark:text-sage-400 underline ml-1"
+                          >
+                            Every day
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <button
                       type="button"
@@ -478,13 +676,33 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
                   <p className="text-xs text-ink-600 dark:text-ink-300 leading-snug">
                     {item.body}
                   </p>
-                  {item.url && item.url !== '/?action=missing-reports' && (
-                    <div className="pt-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSchedule(item, idx)}
+                      disabled={isActionInProgress}
+                      title={
+                        item.scheduleEnabled
+                          ? 'Click to pause automatic schedule'
+                          : 'Click to enable automatic schedule'
+                      }
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                        item.scheduleEnabled
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-200/80 dark:hover:bg-emerald-900/60'
+                          : 'bg-paper-100 dark:bg-ink-800 text-ink-500 dark:text-ink-400 hover:bg-paper-200 dark:hover:bg-ink-700'
+                      }`}
+                    >
+                      <Clock className="w-2.5 h-2.5" />
+                      {item.scheduleEnabled
+                        ? `${formatTimePkt12h(item.scheduleTimePkt)} Local • ${formatScheduleDays(item.scheduleDays)}`
+                        : 'Auto-Schedule Off'}
+                    </button>
+                    {item.url && item.url !== '/?action=missing-reports' && (
                       <span className="text-[10px] font-mono text-ink-400 dark:text-ink-500 bg-paper-100 dark:bg-ink-800 px-1.5 py-0.5 rounded">
                         Opens: {item.url}
                       </span>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -503,6 +721,21 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
                   )}
                   <span>Send Now</span>
                 </button>
+
+                {item.id && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCronUrl(item)}
+                    title="Copy direct cron-job.org URL for this reminder"
+                    className="p-1.5 rounded-lg text-ink-400 hover:text-sage-600 dark:hover:text-sage-400 hover:bg-paper-100 dark:hover:bg-ink-800 transition-colors opacity-80 group-hover:opacity-100 shrink-0"
+                  >
+                    {copiedId === item.id ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
 
                 <button
                   type="button"

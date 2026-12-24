@@ -39,9 +39,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
       });
       const data = await parseJsonResponse(res, 'Authentication failed. Please verify your PIN.');
 
-      if (!res.ok) {
+      if (!res.ok || !data?.env) {
         setIsAuthenticated(false);
-        setAuthError(data.error || 'Authentication failed. Please verify your PIN.');
+        setAuthError(
+          !res.ok
+            ? data.error || 'Authentication failed. Please verify your PIN.'
+            : 'Admin API backend is not running on this server. Use your Vercel deployment (or vercel dev) to sign in.'
+        );
         return false;
       }
 

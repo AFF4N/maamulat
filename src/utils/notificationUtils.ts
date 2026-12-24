@@ -1,10 +1,13 @@
 /**
  * Utility to manage Web Push Notifications and Service Worker subscriptions
  */
+import { getBrowserTimeZone } from './timezoneUtils';
+
+const PUSH_TZ_STORAGE_KEY = 'maamulat_push_timezone';
 
 // Reads the public VAPID key injected by Vercel / Vite environment
 export const VAPID_PUBLIC_KEY =
-  ((import.meta as any).env?.VITE_VAPID_PUBLIC_KEY as string | undefined) || '';
+  import.meta.env.VITE_VAPID_PUBLIC_KEY || '';
 
 export function isPushNotificationSupported(): boolean {
   return (
@@ -71,16 +74,19 @@ export async function subscribeToPushNotifications(): Promise<{
       });
     }
 
-    // Send subscription to serverless API
+    // Send subscription + device IANA timezone to serverless API
+    const timezone = getBrowserTimeZone();
     try {
       await fetch('/api/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'subscribe',
-          subscription: subscription.toJSON()
+          subscription: subscription.toJSON(),
+          timezone
         })
       });
+      localStorage.setItem(PUSH_TZ_STORAGE_KEY, timezone);
     } catch (e) {
       console.warn('Failed syncing subscription to /api/subscribe:', e);
     }
@@ -121,9 +127,48 @@ export async function unsubscribeFromPushNotifications(): Promise<boolean> {
     }
 
     localStorage.removeItem('maamulat_push_enabled');
+    localStorage.removeItem(PUSH_TZ_STORAGE_KEY);
     return true;
   } catch (err) {
     console.error('Failed to unsubscribe:', err);
+    return false;
+  }
+}
+
+/**
+ * Silently updates the stored push subscription timezone if the user traveled
+ * or subscribed before timezone tracking was added. Performs zero network
+ * calls when the saved timezone already matches the current device timezone.
+ */
+export async function syncPushSubscriptionTimezone(): Promise<boolean> {
+  if (!isPushNotificationSupported()) return false;
+  if (Notification.permission !== 'granted') return false;
+
+  const currentTz = getBrowserTimeZone();
+  if (localStorage.getItem(PUSH_TZ_STORAGE_KEY) === currentTz) {
+    return false;
+  }
+
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if (!subscription) return false;
+
+    const res = await fetch('/api/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'subscribe',
+        subscription: subscription.toJSON(),
+        timezone: currentTz
+      })
+    });
+    if (res.ok) {
+      localStorage.setItem(PUSH_TZ_STORAGE_KEY, currentTz);
+      return true;
+    }
+    return false;
+  } catch {
     return false;
   }
 }

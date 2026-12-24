@@ -6,12 +6,16 @@ export interface ReminderItem {
   body: string;
   url?: string;
   isDefault?: boolean;
+  scheduleEnabled?: boolean;
+  scheduleTimePkt?: string;
+  scheduleDays?: number[];
 }
 
 export interface SubscriberDevice {
   endpoint: string;
   domain: string;
   platform?: string;
+  timezone?: string;
 }
 
 export interface AdminState {
@@ -27,6 +31,8 @@ export interface AdminState {
   reminders: ReminderItem[];
   lastCronLog: {
     timestamp: string;
+    dateLocal?: string;
+    timeZone?: string;
     reminder?: ReminderItem;
     sentCount: number;
     prunedCount: number;

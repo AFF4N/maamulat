@@ -1,5 +1,5 @@
 import React from 'react';
-import { Database, RefreshCw, Smartphone } from 'lucide-react';
+import { Database, Globe, RefreshCw, Smartphone } from 'lucide-react';
 import type { AdminState } from '../types';
 
 interface DatabaseModuleProps {
@@ -124,6 +124,12 @@ export const DatabaseModule: React.FC<DatabaseModuleProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                      {s.timezone && (
+                        <span className="text-[10px] font-mono font-semibold text-ink-600 dark:text-ink-300 flex items-center gap-1 bg-white dark:bg-ink-700 px-2 py-0.5 rounded-full border border-paper-300 dark:border-ink-600">
+                          <Globe className="w-2.5 h-2.5 text-sage-600 dark:text-sage-400" />
+                          {s.timezone}
+                        </span>
+                      )}
                       <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200/50 dark:border-emerald-800/40">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                         Active
