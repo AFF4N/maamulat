@@ -147,7 +147,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
                   <span>Daily Reminders</span>
                 </div>
                 <p className="text-[10px] text-ink-700 dark:text-ink-300 leading-snug">
-                  Receive reliable 9:00 PM evening reminders &amp; rotating Duas on your phone.
+                  Receive timely daily reminders &amp; Duas in your local timezone on your phone.
                 </p>
               </div>
             </div>

@@ -81,7 +81,7 @@ describe('admin UI', () => {
     render(<NotificationsModule adminData={adminData} pin="1234" onRefresh={vi.fn()} />)
     await userEvent.click(screen.getByRole('button', { name: /Reminders/ }))
     expect(screen.getByText('Reminder')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /Schedule/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Schedule & Logs/ }))
     expect(screen.getByText('Daily Automated Cron (cron-job.org)')).toBeInTheDocument()
   })
 })

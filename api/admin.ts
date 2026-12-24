@@ -216,7 +216,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const activeReminders = await getStoredReminders();
-    const reminderItem = activeReminders.find((r) => r.isDefault) || activeReminders[0];
+    const reminderItem =
+      activeReminders.find((r) => r.scheduleEnabled) ||
+      activeReminders.find((r) => r.isDefault) ||
+      activeReminders[0];
 
     const { sentCount, prunedCount, failedCount } = await dispatchWebPush(rawSubs, reminderItem);
 

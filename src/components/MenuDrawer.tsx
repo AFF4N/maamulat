@@ -484,7 +484,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
               </div>
 
               <p className="text-[11px] text-ink-600 dark:text-ink-400 leading-snug">
-                Fires an evening browser push reminder so you never miss recording your spiritual habits, alongside rotating Duas and verses of the day.
+                Sends timely push reminders in your local timezone so you never miss recording your spiritual habits, Duas, and daily adhkar.
               </p>
 
               {/* Helpful Guidance Banner when Push is Not Supported in Browser View */}
@@ -506,11 +506,11 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
                 </button>
               )}
 
-              {/* Active Scheduled Badge */}
+              {/* Active Push Status Badge */}
               {isPushEnabled && (
                 <div className="pt-2 border-t border-paper-200 dark:border-ink-800 flex items-center justify-between gap-2">
                   <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                    <Check className="w-3 h-3" /> Scheduled daily for 9:00 PM
+                    <Check className="w-3 h-3" /> Push reminders enabled
                   </span>
                   <span className="text-[10px] font-medium text-sage-800 dark:text-sage-300 bg-sage-100 dark:bg-sage-950/80 px-2 py-0.5 rounded-full">
                     Active
@@ -811,7 +811,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-sage-800 dark:text-ink-300 leading-relaxed opacity-90">
-              Add Maamulat to your Android or iPhone Home Screen to use it offline anytime and unlock daily evening reminders.
+              Add Maamulat to your Android or iPhone Home Screen to use it offline anytime and unlock scheduled daily reminders.
             </p>
           </button>
 

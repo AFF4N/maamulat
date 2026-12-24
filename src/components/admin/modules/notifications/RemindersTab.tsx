@@ -6,7 +6,6 @@ import {
   Pencil,
   X,
   Check,
-  Star,
   Send,
   Trash2,
   Clock,
@@ -114,7 +113,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             title: editForm.title.trim(),
             body: editForm.body.trim(),
             url: editForm.url.trim() || '/?action=missing-reports',
-            isDefault: item.isDefault,
             scheduleEnabled: editForm.scheduleEnabled,
             scheduleTimePkt: editForm.scheduleTimePkt,
             scheduleDays: editForm.scheduleDays
@@ -260,35 +258,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
     }
   };
 
-  const handleSetAsDefault = async (item: ReminderItem, idx: number) => {
-    setActionInProgressId(item.id || `idx_${idx}`);
-    try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
-          action: 'set-default-reminder',
-          pin,
-          id: item.id,
-          index: idx
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed setting default reminder in cloud.');
-      if (res.ok) {
-        await onRefresh();
-      } else {
-        alert(data.error || 'Failed updating default reminder');
-      }
-    } catch (e: any) {
-      alert(`Network error: ${e.message}`);
-    } finally {
-      setActionInProgressId(null);
-    }
-  };
-
   const handleResetReminders = async () => {
     const ok = window.confirm('Reset all cloud reminders back to the default curated Islamic collection?');
     if (!ok) return;
@@ -355,10 +324,10 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-ink-850 p-4 rounded-2xl border border-paper-300 dark:border-ink-800 shadow-soft-sm">
         <div>
           <h2 className="text-sm font-bold text-ink-900 dark:text-white">
-            Scheduled Reminders Rotation
+            Scheduled Reminders
           </h2>
           <p className="text-xs text-ink-500 dark:text-ink-400">
-            Managed directly in your cloud database (Upstash Redis). Any edit or default change is live immediately.
+            Managed directly in your cloud database (Upstash Redis). Enable any reminder&apos;s schedule to deliver it automatically.
           </p>
         </div>
 
@@ -469,7 +438,7 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
 
       <div className="space-y-2.5">
         {remindersList.map((item, idx) => {
-          const isDefault = Boolean(item.isDefault);
+          const isScheduled = Boolean(item.scheduleEnabled);
           const isEditing = editingId === (item.id || `rem_${idx}`);
           const itemActionKey = item.id || `idx_${idx}`;
           const isActionInProgress = actionInProgressId === itemActionKey;
@@ -635,8 +604,8 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             <div
               key={item.id || idx}
               className={`p-4 rounded-2xl bg-white dark:bg-ink-850 border shadow-soft-sm flex flex-col sm:flex-row sm:items-start justify-between gap-3 group transition-all ${
-                isDefault
-                  ? 'border-amber-300/80 dark:border-amber-700/60 ring-1 ring-amber-400/30 dark:ring-amber-500/20'
+                isScheduled
+                  ? 'border-emerald-300/80 dark:border-emerald-800/60 ring-1 ring-emerald-400/20 dark:ring-emerald-500/15'
                   : 'border-paper-300 dark:border-ink-800'
               }`}
             >
@@ -649,29 +618,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
                     <span className="text-xs font-bold text-ink-900 dark:text-white">
                       {item.title}
                     </span>
-                    {isDefault ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 flex items-center gap-1 shrink-0 animate-in fade-in duration-200">
-                        <Star className="w-3 h-3 fill-current text-amber-500" />
-                        Default
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleSetAsDefault(item, idx)}
-                        disabled={isActionInProgress}
-                        className="text-[10px] text-ink-400 hover:text-amber-600 dark:hover:text-amber-400 font-semibold transition-colors underline decoration-dotted flex items-center gap-1 disabled:opacity-50"
-                        title="Set as the active default reminder in cloud"
-                      >
-                        {isActionInProgress ? (
-                          <>
-                            <RotateCw className="w-2.5 h-2.5 animate-spin text-amber-500" />
-                            <span>Saving...</span>
-                          </>
-                        ) : (
-                          'Set as Default'
-                        )}
-                      </button>
-                    )}
                   </div>
                   <p className="text-xs text-ink-600 dark:text-ink-300 leading-snug">
                     {item.body}

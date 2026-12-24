@@ -133,7 +133,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
             Test Production Push Delivery
           </span>
           <p className="text-xs text-sage-800 dark:text-ink-300">
-            Dispatches today’s scheduled 9:00 PM reminder immediately to verify subscriber delivery.
+            Dispatches the first active scheduled reminder immediately to verify subscriber delivery.
           </p>
         </div>
         <button
@@ -146,7 +146,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
           ) : (
             <Send className="w-3.5 h-3.5" />
           )}
-          Trigger Today’s Reminder Now
+          Trigger Scheduled Reminder Now
         </button>
       </div>
 
