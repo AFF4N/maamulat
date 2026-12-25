@@ -45,7 +45,7 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({
           <h1 className="text-lg font-bold text-ink-900 dark:text-white">
             Admin Authentication
           </h1>
-          <p className="arabic-text text-sm text-sage-700 dark:text-ink-300">
+          <p className="urdu-text text-sm text-sage-700 dark:text-ink-300">
             مرکزِ انتظامی معمولات
           </p>
           <p className="text-xs text-ink-500 dark:text-ink-400">

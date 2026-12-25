@@ -71,9 +71,11 @@ export default {
         }
       },
       fontFamily: {
-        sans: ['Plus Jakarta Sans', 'Outfit', 'system-ui', 'sans-serif'],
-        serif: ['Fraunces', 'Playfair Display', 'serif'],
-        arabic: ['Amiri', 'Noto Naskh Arabic', 'serif'],
+        sans: ['var(--app-font-sans)'],
+        serif: ['var(--app-font-serif)'],
+        mono: ['var(--app-font-mono)'],
+        urdu: ['var(--app-font-urdu)', 'serif'],
+        arabic: ['var(--app-font-arabic)'],
       },
       boxShadow: {
         'soft-sm': '0 1px 2px 0 rgba(28, 33, 30, 0.04)',

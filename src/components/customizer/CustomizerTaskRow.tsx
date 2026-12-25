@@ -105,12 +105,12 @@ export const CustomizerTaskRow: React.FC<CustomizerTaskRowProps> = ({
                 value={task.urduTitle}
                 onChange={(e) => onUpdate({ urduTitle: e.target.value })}
                 placeholder="ٹاسک کا نام (Urdu)"
-                className="flex-1 min-w-0 arabic-text text-left text-sm font-bold bg-transparent border-b border-transparent hover:border-paper-300 focus:border-sage-500 focus:outline-none text-ink-700 dark:text-ink-300 py-0.5"
+                className="flex-1 min-w-0 urdu-text text-left text-sm font-bold bg-transparent border-b border-transparent hover:border-paper-300 focus:border-sage-500 focus:outline-none text-ink-700 dark:text-ink-300 py-0.5"
               />
               {isCountable && currentCount > 0 && (
                 <span
                   title={toUrduDigits(currentCount)}
-                  className="arabic-text text-xs font-bold text-sage-600 dark:text-sage-400 flex-shrink-0 max-w-[10ch] truncate"
+                  className="urdu-text text-xs font-bold text-sage-600 dark:text-sage-400 flex-shrink-0 max-w-[10ch] truncate"
                 >
                   {toUrduDigits(currentCount)}
                 </span>

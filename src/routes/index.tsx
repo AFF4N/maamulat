@@ -12,6 +12,7 @@ import { MurrabiAccountability } from '../components/MurrabiAccountability';
 import { PrivacyFooter } from '../components/PrivacyFooter';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { formatShortDate } from '../utils/dateUtils';
+import { DEFAULT_SLEEP_TIME, DEFAULT_WAKE_TIME } from '../utils/defaultTasks';
 
 const TaskCustomizerScreen = lazy(() =>
   import('../components/TaskCustomizerScreen').then((m) => ({ default: m.TaskCustomizerScreen }))
@@ -91,8 +92,13 @@ export const AppRouter: React.FC<AppRouterProps> = ({
           <TaskCustomizerScreen
             initialCategories={state.categories}
             initialTasks={state.tasks}
-            onSave={(newCategories, newTasks) => {
-              updateCategoriesAndTasks(newCategories, newTasks);
+            initialSleepWake={{
+              enabled: state.showSleepWakeCard !== false,
+              defaultSleepTime: state.defaultSleepTime || DEFAULT_SLEEP_TIME,
+              defaultWakeTime: state.defaultWakeTime || DEFAULT_WAKE_TIME,
+            }}
+            onSave={(newCategories, newTasks, sleepWake) => {
+              updateCategoriesAndTasks(newCategories, newTasks, sleepWake);
             }}
             onResetToDefault={() => {
               resetCategoriesAndTasksToDefault();
@@ -202,7 +208,7 @@ export const AppRouter: React.FC<AppRouterProps> = ({
                     </span>
                   </div>
 
-                  <p className="arabic-text text-xs text-sage-700 dark:text-sage-300 mt-0.5">
+                  <p className="urdu-text text-xs text-sage-700 dark:text-sage-300 mt-0.5">
                     {uncheckedTasks.length === 0
                       ? 'ماشاء اللہ! آج کے تمام معمولات مکمل ہو چکے ہیں۔'
                       : 'آج کے نامکمل معمولات کی فہرست'}
@@ -327,12 +333,16 @@ export const AppRouter: React.FC<AppRouterProps> = ({
         </div>
 
         {/* 6. Sleep & Wake Schedule (reflects active date) */}
-        <SleepWakeCard
-          sleepTime={activeSleepTime}
-          wakeTime={activeWakeTime}
-          onSleepTimeChange={setSleepTime}
-          onWakeTimeChange={setWakeTime}
-        />
+        {state.showSleepWakeCard !== false && (
+          <SleepWakeCard
+            sleepTime={activeSleepTime}
+            wakeTime={activeWakeTime}
+            defaultSleepTime={state.defaultSleepTime || DEFAULT_SLEEP_TIME}
+            defaultWakeTime={state.defaultWakeTime || DEFAULT_WAKE_TIME}
+            onSleepTimeChange={setSleepTime}
+            onWakeTimeChange={setWakeTime}
+          />
+        )}
 
         {/* 7. Murrabi Accountability & WhatsApp Report Generator (shares active date's report) */}
         <MurrabiAccountability

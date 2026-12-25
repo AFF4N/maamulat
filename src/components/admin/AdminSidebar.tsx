@@ -55,7 +55,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                 <h2 className="text-xs font-bold text-ink-900 dark:text-white leading-tight">
                   Maamulat Admin
                 </h2>
-                <span className="arabic-text text-[11px] text-sage-700 dark:text-ink-400 block leading-tight">
+                <span className="urdu-text text-[11px] text-sage-700 dark:text-ink-400 block leading-tight">
                   مرکزِ کنٹرول
                 </span>
               </div>

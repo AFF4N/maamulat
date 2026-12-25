@@ -1,6 +1,7 @@
 import type { MaamulatState, DayRecord } from '../types';
 import { formatUrduDate, formatUrduHijriDate, getUrduDayName, format12HourTime } from './dateUtils';
 import { formatHasanat, toUrduDigits } from './formatUtils';
+import { DEFAULT_SLEEP_TIME, DEFAULT_WAKE_TIME } from './defaultTasks';
 
 /**
  * Locks a 12-hour time string (e.g. "12:00 AM") into a single unbroken LTR BiDi run
@@ -66,12 +67,18 @@ export function generateWhatsAppReport(state: MaamulatState): string {
     lines.push('');
   });
 
-  // Sleep & Wake times (locked as a single LTR run so WhatsApp RTL lines render "12:00 AM" and not "AM 12:00")
-  const formattedSleep = formatBidiSafeTime(state.sleepTime || '11:30 PM', '11:30 PM');
-  const formattedWake = formatBidiSafeTime(state.wakeTime || '05:00 AM', '05:00 AM');
-  lines.push('*🟤 سونے اور جاگنے کا وقت*');
-  lines.push(`🟫 سونے کا وقت: ${formattedSleep}`);
-  lines.push(`🟫 جاگنے کا وقت: ${formattedWake}`);
+  // Sleep & Wake times (omitted when user removed Sleep & Wake section in Customizer)
+  if (state.showSleepWakeCard !== false) {
+    const defaultSleep = state.defaultSleepTime || DEFAULT_SLEEP_TIME;
+    const defaultWake = state.defaultWakeTime || DEFAULT_WAKE_TIME;
+    const formattedSleep = formatBidiSafeTime(state.sleepTime || defaultSleep, defaultSleep);
+    const formattedWake = formatBidiSafeTime(state.wakeTime || defaultWake, defaultWake);
+    lines.push('*🟤 سونے اور جاگنے کا وقت*');
+    lines.push(`🟫 سونے کا وقت: ${formattedSleep}`);
+    lines.push(`🟫 جاگنے کا وقت: ${formattedWake}`);
+  } else if (lines[lines.length - 1] === '') {
+    lines.pop();
+  }
 
   return lines.join('\n');
 }
@@ -129,9 +136,15 @@ export function getReportForDayRecord(record: DayRecord, state: MaamulatState): 
   lines.push(`*🔸 تکبیر اولی:* ${record.takbeerOola}/5`);
   lines.push(`*✨ کمائے گئے حسنات:* +${formatHasanat(record.hasanatEarned)}`);
   lines.push('');
-  lines.push('*🟤 سونے اور جاگنے کا وقت*');
-  lines.push(`🟫 سونے کا وقت: ${formatBidiSafeTime(record.sleepTime || '11:30 PM', '11:30 PM')}`);
-  lines.push(`🟫 جاگنے کا وقت: ${formatBidiSafeTime(record.wakeTime || '05:00 AM', '05:00 AM')}`);
+  if (state.showSleepWakeCard !== false) {
+    const defaultSleep = state.defaultSleepTime || DEFAULT_SLEEP_TIME;
+    const defaultWake = state.defaultWakeTime || DEFAULT_WAKE_TIME;
+    lines.push('*🟤 سونے اور جاگنے کا وقت*');
+    lines.push(`🟫 سونے کا وقت: ${formatBidiSafeTime(record.sleepTime || defaultSleep, defaultSleep)}`);
+    lines.push(`🟫 جاگنے کا وقت: ${formatBidiSafeTime(record.wakeTime || defaultWake, defaultWake)}`);
+  } else if (lines[lines.length - 1] === '') {
+    lines.pop();
+  }
 
   return lines.join('\n');
 }

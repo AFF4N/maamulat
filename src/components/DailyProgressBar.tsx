@@ -101,7 +101,9 @@ export const DailyProgressBar: React.FC<DailyProgressBarProps> = ({
         <div className="rounded-xl p-2.5 bg-sage-50 dark:bg-sage-950/40 border border-sage-200 dark:border-sage-800/80 flex items-center gap-2.5 text-xs text-sage-900 dark:text-sage-200 animate-fadeIn">
           <Award className="w-4 h-4 text-amberGold-600 flex-shrink-0" />
           <div className="leading-snug">
-            <span className="font-bold">ما شاء الله تبارك الله · Alhamdulillah!</span>
+            <span className="font-bold">
+              <span className="arabic-text">ما شاء الله تبارك الله</span> · Alhamdulillah!
+            </span>
             <p className="text-[11px] text-sage-700 dark:text-sage-300">
               All {totalCount} daily Maamulat completed. May Allah accept your devotion and bless your time.
             </p>

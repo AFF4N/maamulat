@@ -99,7 +99,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
               <h4 className="text-sm sm:text-base font-bold text-ink-900 dark:text-white leading-tight">
                 Install App · Offline &amp; Notifications
               </h4>
-              <p className="arabic-text text-[11px] text-sage-700 dark:text-sage-400">
+              <p className="urdu-text text-[11px] text-sage-700 dark:text-sage-400">
                 ایپ انسٹال کرنے اور یاد دہانی فعال کرنے کا طریقہ
               </p>
             </div>
@@ -309,7 +309,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
             onClick={onClose}
             className="w-full py-2.5 rounded-xl bg-sage-600 hover:bg-sage-700 text-white text-xs font-semibold transition-colors tap-bounce"
           >
-            Got It (جزاک اللہ خیراً)
+            Got It (<span className="arabic-text">جزاک اللہ خیراً</span>)
           </button>
         </div>
       </div>

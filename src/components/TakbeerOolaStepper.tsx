@@ -18,7 +18,7 @@ export const TakbeerOolaStepper: React.FC<TakbeerOolaStepperProps> = ({
         <div className="flex items-start gap-1.5">
           <span className="text-sm mt-0.5">🔸</span>
           <div className="flex flex-col">
-            <span className="arabic-text text-left font-bold text-ink-900 dark:text-white leading-tight whitespace-nowrap">
+            <span className="urdu-text text-left font-bold text-ink-900 dark:text-white leading-tight whitespace-nowrap">
               تکبیرِ اولیٰ
             </span>
             <span className="text-xs text-ink-500 dark:text-ink-400 font-medium whitespace-nowrap">

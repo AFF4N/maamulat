@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, RotateCcw } from 'lucide-react';
+import type { CategoryConfig } from '../../types';
 
 interface NewCategoryCardProps {
   onCreateCategory: (english: string, urdu: string, emoji: string) => void;
+  missingDefaultCategories?: CategoryConfig[];
+  onRestoreDefaultCategory?: (categoryId: string) => void;
 }
 
 const CATEGORY_PRESETS = [
@@ -13,7 +16,11 @@ const CATEGORY_PRESETS = [
   { urdu: 'ورزش و حفظانِ صحت', english: 'Health & Physical Routine', emoji: '🌱', label: '🌱 Health & Fitness (ورزش و صحت)' },
 ];
 
-export const NewCategoryCard: React.FC<NewCategoryCardProps> = ({ onCreateCategory }) => {
+export const NewCategoryCard: React.FC<NewCategoryCardProps> = ({
+  onCreateCategory,
+  missingDefaultCategories = [],
+  onRestoreDefaultCategory,
+}) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newEnglish, setNewEnglish] = useState('');
   const [newUrdu, setNewUrdu] = useState('');
@@ -58,6 +65,30 @@ export const NewCategoryCard: React.FC<NewCategoryCardProps> = ({ onCreateCatego
         )}
       </div>
 
+      {/* Restore Deleted Default Sections */}
+      {onRestoreDefaultCategory && missingDefaultCategories.length > 0 && (
+        <div className="pt-1 pb-2 border-b border-paper-200 dark:border-ink-700/80">
+          <span className="text-[11px] font-semibold text-sage-700 dark:text-sage-300 uppercase tracking-wider flex items-center gap-1.5 mb-2">
+            <RotateCcw className="w-3 h-3" />
+            <span>Restore Default Sections (بنیادی سیکشن بحال کریں):</span>
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {missingDefaultCategories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onRestoreDefaultCategory(cat.id)}
+                className="text-xs px-2.5 py-1 rounded-xl bg-sage-50 dark:bg-sage-950/50 border border-sage-300/80 dark:border-sage-800 hover:border-sage-500 hover:bg-sage-100/80 dark:hover:bg-sage-900/60 text-sage-900 dark:text-sage-200 font-medium transition-colors tap-bounce inline-flex items-center gap-1.5"
+                title={`Restore ${cat.english} and its default tasks`}
+              >
+                <RotateCcw className="w-3 h-3 text-sage-600 dark:text-sage-400 shrink-0" />
+                <span>{cat.emoji} {cat.english} ({cat.urdu})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Preset Suggestions */}
       <div className="pt-1">
         <span className="text-[11px] font-semibold text-ink-500 uppercase tracking-wider block mb-2">
@@ -93,7 +124,7 @@ export const NewCategoryCard: React.FC<NewCategoryCardProps> = ({ onCreateCatego
               value={newUrdu}
               onChange={(e) => setNewUrdu(e.target.value)}
               placeholder="سیکشن کا نام اردو میں (e.g. مطالعہ کتب)"
-              className="arabic-text text-left text-xs px-3 py-2 rounded-xl border border-paper-300 dark:border-ink-700 bg-white dark:bg-ink-800 focus:outline-none focus:ring-1 focus:ring-sage-500 text-ink-900 dark:text-white"
+              className="urdu-text text-left text-xs px-3 py-2 rounded-xl border border-paper-300 dark:border-ink-700 bg-white dark:bg-ink-800 focus:outline-none focus:ring-1 focus:ring-sage-500 text-ink-900 dark:text-white"
             />
           </div>
           <div className="flex items-center justify-between pt-1">

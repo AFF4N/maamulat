@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { MaamulatState } from '../types';
 import { generateWhatsAppReport, buildWhatsAppLink } from '../utils/reportGenerator';
 import { useModalTransition } from '../hooks/useModalTransition';
@@ -30,6 +30,15 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
   const [contactInput, setContactInput] = useState(state.murrabiContact || '');
   const [userNote, setUserNote] = useState('');
   const [showPreview, setShowPreview] = useState(false);
+
+  useEffect(() => {
+    if (!showWhyModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowWhyModal(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showWhyModal]);
 
   const rawReport = generateWhatsAppReport(state);
   const finalReportWithNote = userNote.trim()
@@ -67,7 +76,7 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
               <HeartHandshake className="w-4 h-4 sm:w-5 sm:h-5" />
             </span>
             <h3 className="flex flex-col items-start text-base sm:text-lg font-bold text-ink-900 dark:text-white leading-tight">
-              Murrabi Report <span className="arabic-text text-sm font-normal opacity-75">(ارسال برائے مربی)</span>
+              Murrabi Report <span className="urdu-text text-sm font-normal opacity-75">(ارسال برائے مربی)</span>
             </h3>
           </div>
 
@@ -85,7 +94,7 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
         {/* Full-width descriptive text that utilizes horizontal space naturally */}
         <p className="text-xs text-ink-600 dark:text-ink-400 leading-relaxed pt-0.5">
           Share your daily sheet with your spiritual mentor or accountability partner.{' '}
-          <span className="arabic-text opacity-75">(مربی سے روزانہ شیٹ شیئر کریں)</span>
+          <span className="urdu-text opacity-75">(مربی سے روزانہ شیٹ شیئر کریں)</span>
         </p>
       </div>
 
@@ -201,7 +210,7 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
           className="w-full flex flex-col items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 text-xs font-semibold tap-bounce transition-all"
         >
           <span>Switch to Yesterday's Report ➔</span>
-          <span className='arabic-text'>(کل کی رپورٹ دیکھیں و بھیجیں) </span>
+          <span className='urdu-text'>(کل کی رپورٹ دیکھیں و بھیجیں) </span>
         </button>
       )} */}
 
@@ -224,12 +233,21 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
 
       {/* "Why Involve Another Person?" Explanatory Modal */}
       {shouldRenderWhyModal && (
-        <div className={`fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-none ${isClosingWhyModal ? 'animate-backdrop-out pointer-events-none' : 'animate-backdrop'}`}>
-          <div className={`bg-white dark:bg-ink-800 rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col p-4 sm:p-5 border border-paper-300 dark:border-ink-700 shadow-xl ${isClosingWhyModal ? 'animate-modal-out' : 'animate-modal-in'}`}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="why-murrabi-title"
+          onClick={() => setShowWhyModal(false)}
+          className={`fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overscroll-none ${isClosingWhyModal ? 'animate-backdrop-out pointer-events-none' : 'animate-backdrop'}`}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`bg-white dark:bg-ink-800 rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col p-4 sm:p-5 border border-paper-300 dark:border-ink-700 shadow-xl ${isClosingWhyModal ? 'animate-modal-out' : 'animate-modal-in'}`}
+          >
             <div className="flex items-center justify-between border-b border-paper-200 dark:border-ink-700 pb-2.5 flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Shield className="w-4 h-4 text-sage-600 flex-shrink-0" />
-                <h4 className="text-sm sm:text-base font-bold text-ink-900 dark:text-white">
+                <h4 id="why-murrabi-title" className="text-sm sm:text-base font-bold text-ink-900 dark:text-white">
                   Why Involve an Accountability Partner?
                 </h4>
               </div>
@@ -260,10 +278,10 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
                   <strong>Human Encouragement:</strong> Reminding us when motivation wavers and the nafs whispers excuses.
                 </li>
                 <li>
-                  <strong>Consistency (*Istiqaamah*):</strong> The Prophet ﷺ taught us that mutual advice and companionship keep the heart firm upon righteousness.
+                  <strong>Consistency (<em>Istiqaamah</em>):</strong> The Prophet ﷺ taught us that mutual advice and companionship keep the heart firm upon righteousness.
                 </li>
                 <li>
-                  <strong>Gentle Oversight:</strong> Knowing someone who cares about your spiritual welfare is checking in prevents heedlessness (*ghaflah*).
+                  <strong>Gentle Oversight:</strong> Knowing someone who cares about your spiritual welfare is checking in prevents heedlessness (<em>ghaflah</em>).
                 </li>
               </ul>
 
@@ -286,7 +304,7 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
                 onClick={() => setShowWhyModal(false)}
                 className="w-full py-2.5 rounded-xl bg-sage-600 hover:bg-sage-700 text-white text-xs font-semibold transition-colors"
               >
-                Understood (جزاک اللہ خیراً)
+                Understood (<span className="arabic-text">جزاک اللہ خیراً</span>)
               </button>
             </div>
           </div>

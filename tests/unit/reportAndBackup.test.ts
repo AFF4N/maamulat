@@ -18,9 +18,13 @@ describe('reports', () => {
     expect(report).not.toContain('Hidden')
     expect(report).not.toContain('Excluded')
   })
-  it('omits empty and hidden categories', () => {
-    const report = generateWhatsAppReport(state({ categories: [category({ hidden: true }), category({ id: 'empty' })] }))
+  it('omits empty and hidden categories and respects hidden Sleep & Wake section', () => {
+    const report = generateWhatsAppReport(state({
+      categories: [category({ hidden: true }), category({ id: 'empty' })],
+      showSleepWakeCard: false,
+    }))
     expect(report).not.toContain('*🕌 نماز*')
+    expect(report).not.toContain('سونے اور جاگنے کا وقت')
   })
   it('prefers saved reports, regenerates snapshots, and supports legacy summaries', () => {
     expect(getReportForDayRecord(record({ reportText: 'saved' }), state())).toBe('saved')

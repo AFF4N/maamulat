@@ -58,7 +58,7 @@ export const PrivacyFooter: React.FC<PrivacyFooterProps> = ({
           <span>This is between you and Allah</span>
         </div>
 
-        <p className="arabic-text text-sm text-ink-800 dark:text-ink-200 font-medium">
+        <p className="urdu-text text-sm text-ink-800 dark:text-ink-200 font-medium">
           یہ معمولات صرف آپ کے اور اللہ کے درمیان ہیں۔
         </p>
 
@@ -143,7 +143,7 @@ export const PrivacyFooter: React.FC<PrivacyFooterProps> = ({
           </a>
         </p>
         <p className="text-[11px] text-ink-500 dark:text-ink-400">
-          <span className="arabic-text font-medium text-xs">براہِ کرم اپنی دعاؤں میں یاد رکھیں۔</span>
+          <span className="urdu-text font-medium text-xs">براہِ کرم اپنی دعاؤں میں یاد رکھیں۔</span>
         </p>
       </div>
 

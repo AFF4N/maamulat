@@ -1,14 +1,34 @@
 import React, { useState, useRef, useLayoutEffect } from 'react';
 import type { CategoryConfig, MaamulatTask } from '../types';
-import { ArrowLeft, RotateCcw, Check, Save } from 'lucide-react';
+import { ArrowLeft, RotateCcw, Check, Save, Trash2 } from 'lucide-react';
 import { CustomizerSectionCard } from './customizer/CustomizerSectionCard';
 import { NewCategoryCard } from './customizer/NewCategoryCard';
+import { SleepWakeCard } from './SleepWakeCard';
 import { useModalTransition } from '../hooks/useModalTransition';
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_TASKS,
+  DEFAULT_SLEEP_TIME,
+  DEFAULT_WAKE_TIME,
+  SLEEP_WAKE_SECTION_ID,
+  SLEEP_WAKE_DEFAULT_CATEGORY,
+} from '../utils/defaultTasks';
+
+export interface SleepWakeCustomizerConfig {
+  enabled: boolean;
+  defaultSleepTime: string;
+  defaultWakeTime: string;
+}
 
 interface TaskCustomizerScreenProps {
   initialCategories: CategoryConfig[];
   initialTasks: MaamulatTask[];
-  onSave: (categories: CategoryConfig[], tasks: MaamulatTask[]) => void;
+  initialSleepWake?: SleepWakeCustomizerConfig;
+  onSave: (
+    categories: CategoryConfig[],
+    tasks: MaamulatTask[],
+    sleepWake?: SleepWakeCustomizerConfig
+  ) => void;
   onResetToDefault: () => void;
   onBackToHome: () => void;
 }
@@ -119,6 +139,7 @@ export const ResetConfirmModal: React.FC<ResetConfirmModalProps> = ({
 export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
   initialCategories,
   initialTasks,
+  initialSleepWake,
   onSave,
   onResetToDefault,
   onBackToHome,
@@ -128,6 +149,15 @@ export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
   );
   const [tasks, setTasks] = useState<MaamulatTask[]>(() =>
     JSON.parse(JSON.stringify(initialTasks))
+  );
+  const [sleepWakeEnabled, setSleepWakeEnabled] = useState<boolean>(
+    initialSleepWake?.enabled ?? true
+  );
+  const [defaultSleepTime, setDefaultSleepTime] = useState<string>(
+    initialSleepWake?.defaultSleepTime || DEFAULT_SLEEP_TIME
+  );
+  const [defaultWakeTime, setDefaultWakeTime] = useState<string>(
+    initialSleepWake?.defaultWakeTime || DEFAULT_WAKE_TIME
   );
 
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(() => {
@@ -281,6 +311,47 @@ export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
     setExpandedSections(prev => ({ ...prev, [newId]: true }));
   };
 
+  const handleRestoreDefaultCategory = (categoryId: string) => {
+    if (categoryId === SLEEP_WAKE_SECTION_ID) {
+      setSleepWakeEnabled(true);
+      setDefaultSleepTime(DEFAULT_SLEEP_TIME);
+      setDefaultWakeTime(DEFAULT_WAKE_TIME);
+      return;
+    }
+
+    const defaultCat = DEFAULT_CATEGORIES.find(c => c.id === categoryId);
+    if (!defaultCat || categories.some(c => c.id === categoryId)) return;
+
+    const restoredTasks = DEFAULT_TASKS
+      .filter(t => t.category === categoryId)
+      .map(t => {
+        const prior = initialTasks.find(it => it.id === t.id);
+        return {
+          ...t,
+          completed: prior ? prior.completed : false,
+          completedAt: prior ? prior.completedAt : undefined,
+        };
+      });
+
+    setCategories(prev => {
+      if (prev.some(c => c.id === categoryId)) return prev;
+      const defaultOrder = DEFAULT_CATEGORIES.findIndex(c => c.id === categoryId);
+      const insertIdx = prev.findIndex(c => {
+        const idx = DEFAULT_CATEGORIES.findIndex(dc => dc.id === c.id);
+        return idx !== -1 && idx > defaultOrder;
+      });
+      const clonedCat = { ...defaultCat };
+      if (insertIdx === -1) return [...prev, clonedCat];
+      return [...prev.slice(0, insertIdx), clonedCat, ...prev.slice(insertIdx)];
+    });
+    setTasks(prev => {
+      const existingTaskIds = new Set(prev.map(t => t.id));
+      const toAdd = restoredTasks.filter(t => !existingTaskIds.has(t.id));
+      return [...prev, ...toAdd];
+    });
+    setExpandedSections(prev => ({ ...prev, [categoryId]: true }));
+  };
+
   // --- Task Actions ---
   const handleUpdateTask = (taskId: string, updates: Partial<MaamulatTask>) => {
     setTasks(prev =>
@@ -324,9 +395,24 @@ export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
     setTasks(prev => [...prev, newTask]);
   };
 
+  const handleRemoveSleepWake = () => {
+    if (window.confirm('Remove the Sleep & Wake Schedule section from your daily sheet and report? You can restore it anytime from Add New Section.')) {
+      setSleepWakeEnabled(false);
+    }
+  };
+
   // Save all changes with instant feedback and smooth return to home
   const handleSaveAll = () => {
-    onSave(categories, tasks);
+    const sleepWakeConfig: SleepWakeCustomizerConfig = {
+      enabled: sleepWakeEnabled,
+      defaultSleepTime,
+      defaultWakeTime,
+    };
+    if (initialSleepWake !== undefined) {
+      onSave(categories, tasks, sleepWakeConfig);
+    } else {
+      onSave(categories, tasks);
+    }
     setSaveSuccessToast(true);
     setTimeout(() => {
       onBackToHome();
@@ -341,7 +427,12 @@ export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
   };
 
   const totalActiveTasks = tasks.filter(t => !t.hidden).length;
-  const totalActiveCategories = categories.filter(c => !c.hidden).length;
+  const totalActiveCategories = categories.filter(c => !c.hidden).length + (sleepWakeEnabled ? 1 : 0);
+  const existingCategoryIds = new Set(categories.map(c => c.id));
+  const missingDefaultCategories = [
+    ...DEFAULT_CATEGORIES.filter(c => !existingCategoryIds.has(c.id)),
+    ...(!sleepWakeEnabled ? [SLEEP_WAKE_DEFAULT_CATEGORY] : []),
+  ];
 
   return (
     <div className="min-h-screen bg-paper-50 dark:bg-[#121514] text-ink-900 dark:text-[#E8ECE9] py-5 standalone:pt-[calc(1.25rem+env(safe-area-inset-top,0px))] px-3.5 sm:px-6">
@@ -386,7 +477,7 @@ export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink-900 dark:text-white">
               Customize Maamulat
             </h1>
-            <span className="arabic-text text-left text-sm sm:text-base font-semibold text-sage-700 dark:text-sage-400">
+            <span className="urdu-text text-left text-sm sm:text-base font-semibold text-sage-700 dark:text-sage-400">
               (معمولات کی تخصیص و سیٹنگز)
             </span>
           </div>
@@ -438,8 +529,36 @@ export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
           })}
         </div>
 
+        {/* Default Sleep & Wake Schedule Section */}
+        {sleepWakeEnabled && (
+          <SleepWakeCard
+            sleepTime={defaultSleepTime}
+            wakeTime={defaultWakeTime}
+            defaultSleepTime={DEFAULT_SLEEP_TIME}
+            defaultWakeTime={DEFAULT_WAKE_TIME}
+            onSleepTimeChange={setDefaultSleepTime}
+            onWakeTimeChange={setDefaultWakeTime}
+            subtitle="Default times auto-selected each new day"
+            headerAction={
+              <button
+                type="button"
+                onClick={handleRemoveSleepWake}
+                title="Remove Sleep & Wake Section"
+                aria-label="Remove Sleep & Wake Section"
+                className="p-1.5 rounded-lg text-ink-400 hover:text-terracotta-600 dark:hover:text-terracotta-400 hover:bg-terracotta-50 dark:hover:bg-terracotta-950/30 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            }
+          />
+        )}
+
         {/* Create New Section Block */}
-        <NewCategoryCard onCreateCategory={handleCreateCategory} />
+        <NewCategoryCard
+          onCreateCategory={handleCreateCategory}
+          missingDefaultCategories={missingDefaultCategories}
+          onRestoreDefaultCategory={handleRestoreDefaultCategory}
+        />
 
         {/* Bottom Save Bar */}
         <div className="flex items-center justify-between pt-2">

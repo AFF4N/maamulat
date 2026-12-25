@@ -52,7 +52,7 @@ export const TilawatMeasureModal: React.FC<TilawatMeasureModalProps> = ({
         className={`bg-white dark:bg-ink-800 rounded-2xl max-w-sm w-full p-4 sm:p-5 border border-paper-300 dark:border-ink-700 shadow-xl space-y-3.5 ${isClosing ? 'animate-modal-out' : 'animate-modal-in'}`}
       >
         <div className="flex items-center justify-between border-b border-paper-200 dark:border-ink-700 pb-2">
-          <h4 className="arabic-text text-base font-bold text-ink-900 dark:text-white">
+          <h4 className="urdu-text text-base font-bold text-ink-900 dark:text-white">
             تلاوت کی مقدار متعین کریں
           </h4>
           <button
@@ -82,7 +82,7 @@ export const TilawatMeasureModal: React.FC<TilawatMeasureModalProps> = ({
                   : 'bg-paper-50 dark:bg-ink-850 border-paper-200 dark:border-ink-700 text-ink-700 dark:text-ink-300 hover:border-sage-300 dark:hover:border-sage-700'
               }`}
             >
-              <span className="arabic-text text-sm font-bold">{preset.label}</span>
+              <span className="urdu-text text-sm font-bold">{preset.label}</span>
               <span className="text-[10px] text-ink-500 dark:text-ink-400 inline-flex items-center gap-1">
                 <span>{preset.english}</span>
                 <span>·</span>

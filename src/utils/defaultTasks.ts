@@ -1,5 +1,42 @@
 import type { MaamulatTask, EncouragementQuote, CategoryConfig } from '../types';
 
+// Sleep times from 9:00 PM to 12:00 AM
+export const SLEEP_PRESETS = [
+  '09:00 PM',
+  '09:30 PM',
+  '10:00 PM',
+  '10:30 PM',
+  '11:00 PM',
+  '11:30 PM',
+  '12:00 AM',
+] as const;
+
+// Wake times from Tahajjud till Chasht (3:00 AM to 8:00 AM)
+export const WAKE_PRESETS = [
+  '03:00 AM',
+  '03:30 AM',
+  '04:00 AM',
+  '04:30 AM',
+  '05:00 AM',
+  '05:30 AM',
+  '06:00 AM',
+  '06:30 AM',
+  '07:00 AM',
+  '07:30 AM',
+  '08:00 AM',
+] as const;
+
+export const DEFAULT_SLEEP_TIME: string = SLEEP_PRESETS[0];
+export const DEFAULT_WAKE_TIME: string = WAKE_PRESETS[0];
+export const SLEEP_WAKE_SECTION_ID = 'sleep_wake';
+
+export const SLEEP_WAKE_DEFAULT_CATEGORY: CategoryConfig = {
+  id: SLEEP_WAKE_SECTION_ID,
+  urdu: 'سونے اور جاگنے کا وقت',
+  english: 'Sleep & Wake Schedule',
+  emoji: '🟤',
+};
+
 export const DEFAULT_CATEGORIES: CategoryConfig[] = [
   {
     id: 'salah',

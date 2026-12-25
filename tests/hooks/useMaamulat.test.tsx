@@ -21,6 +21,8 @@ describe('initialization and persistence', () => {
     window.history.replaceState({}, '', '/?murrabi=92123')
     const { result } = renderHook(() => useMaamulat())
     expect(result.current.state.todayDate).toBe(today)
+    expect(result.current.state.sleepTime).toBe('09:00 PM')
+    expect(result.current.state.wakeTime).toBe('03:00 AM')
     expect(result.current.state.murrabiContact).toBe('92123')
     expect(result.current.state.tasks.length).toBeGreaterThan(0)
     expect(JSON.parse(localStorage.getItem(KEY)!).version).toBe(2)
@@ -105,6 +107,8 @@ describe('daily controls', () => {
     act(() => result.current.resetToday())
     expect(result.current.state.tasks[0].completed).toBe(false)
     expect(result.current.state.takbeerOola).toBe(0)
+    expect(result.current.state.sleepTime).toBe('09:00 PM')
+    expect(result.current.state.wakeTime).toBe('03:00 AM')
     act(() => result.current.resetCategoriesAndTasksToDefault())
     expect(result.current.state.categories[0].id).toBe('salah')
   })
@@ -140,14 +144,41 @@ describe('history and rollover', () => {
     expect(result.current.isViewingPastDay).toBe(false)
   })
   it('snapshots and resets on the next day', () => {
-    seed({ tasks: [task({ completed: true })], goalDay: 40 })
+    seed({ tasks: [task({ completed: true })], goalDay: 40, sleepTime: '10:15 PM', wakeTime: '04:30 AM' })
     const { result } = renderHook(() => useMaamulat())
     act(() => result.current.simulateNextDay())
     expect(result.current.state.todayDate).toBe('2026-06-03')
     expect(result.current.state.goalDay).toBe(41)
-    expect(result.current.state.history[0]).toMatchObject({ date: today, status: 'completed', hasanatEarned: 100 })
+    expect(result.current.state.history[0]).toMatchObject({
+      date: today, status: 'completed', hasanatEarned: 100, sleepTime: '10:15 PM', wakeTime: '04:30 AM',
+    })
     expect(result.current.state.tasks[0].completed).toBe(false)
     expect(result.current.state.takbeerOola).toBe(0)
+    expect(result.current.state.sleepTime).toBe('09:00 PM')
+    expect(result.current.state.wakeTime).toBe('03:00 AM')
+  })
+  it('applies customized default sleep/wake times on rollover and respects disabling the section', () => {
+    seed({ sleepTime: '09:00 PM', wakeTime: '03:00 AM', defaultSleepTime: '09:00 PM', defaultWakeTime: '03:00 AM' })
+    const { result } = renderHook(() => useMaamulat())
+    act(() => {
+      result.current.updateCategoriesAndTasks(
+        result.current.state.categories,
+        result.current.state.tasks,
+        { enabled: true, defaultSleepTime: '10:30 PM', defaultWakeTime: '04:30 AM' }
+      )
+    })
+    expect(result.current.state.sleepTime).toBe('10:30 PM')
+    expect(result.current.state.wakeTime).toBe('04:30 AM')
+
+    // Change today's times, then roll over -> next day auto-selects customized defaults
+    act(() => {
+      result.current.setSleepTime('11:45 PM')
+      result.current.setWakeTime('06:00 AM')
+    })
+    act(() => result.current.simulateNextDay())
+    expect(result.current.state.history[0]).toMatchObject({ sleepTime: '11:45 PM', wakeTime: '06:00 AM' })
+    expect(result.current.state.sleepTime).toBe('10:30 PM')
+    expect(result.current.state.wakeTime).toBe('04:30 AM')
   })
   it('backfills missed days and resets synced goals after a gap', () => {
     seed({ todayDate: '2026-05-30', syncGoalWithStreak: true, goalDay: 8,
@@ -246,5 +277,64 @@ describe('legacy data and history edge cases', () => {
     expect(result.current.state.tasks.find(t => t.id === 'istighfar_morning'))
       .toMatchObject({ completed: true, completedAt: 'stamp' })
     expect(result.current.state.tasks.length).toBeGreaterThan(1)
+  })
+  it('re-syncs goalDay when editing a past day breaks or restores a synced streak', () => {
+    seed({
+      syncGoalWithStreak: true,
+      goalDay: 3,
+      tasks: [task({ completed: false })],
+      history: [
+        record({ date: '2026-06-01', tasks: [task({ completed: true })], completedCount: 1, totalCount: 1, status: 'completed' }),
+        record({ date: '2026-05-31', tasks: [task({ completed: true })], completedCount: 1, totalCount: 1, status: 'completed' }),
+      ],
+    })
+    const { result } = renderHook(() => useMaamulat())
+    act(() => result.current.setSelectedDate('2026-06-01'))
+    act(() => result.current.toggleTask('task-1'))
+    expect(result.current.state.streak.current).toBe(0)
+    expect(result.current.state.goalDay).toBe(1)
+
+    act(() => result.current.toggleTask('task-1'))
+    expect(result.current.state.streak.current).toBe(2)
+    expect(result.current.state.goalDay).toBe(3)
+  })
+  it('applies the Ramadan 70x multiplier when viewing and toggling a past Ramadan day', () => {
+    seed({
+      totalHasanat: 0,
+      history: [
+        record({ date: '2026-03-05', tasks: [task({ hasanat: 100, completed: false })], completedCount: 0, totalCount: 1, status: 'missed', hasanatEarned: 0 }),
+      ],
+    })
+    const { result } = renderHook(() => useMaamulat())
+    expect(result.current.isRamadan).toBe(false)
+    act(() => result.current.setSelectedDate('2026-03-05'))
+    expect(result.current.isRamadan).toBe(true)
+    expect(result.current.hasanatMultiplier).toBe(70)
+    act(() => result.current.toggleTask('task-1'))
+    expect(result.current.state.history[0].hasanatEarned).toBe(7000)
+    expect(result.current.state.totalHasanat).toBe(7000)
+  })
+  it('handles all-hidden tasks without NaN percentages or false streak qualification', () => {
+    seed({ tasks: [task({ hidden: true, completed: true })] })
+    const { result } = renderHook(() => useMaamulat())
+    expect(result.current.totalTasksCount).toBe(0)
+    expect(result.current.completionPercentage).toBe(0)
+    expect(result.current.streakDetails.isTodayQualified).toBe(false)
+  })
+  it('sanitizes unsafe links inside history snapshots and keeps future-dated backups intact on restore', () => {
+    seed()
+    const { result } = renderHook(() => useMaamulat())
+    act(() => result.current.restoreBackup(state({
+      todayDate: '2026-06-05',
+      tasks: [task({ completed: true })],
+      history: [record({
+        date: '2026-06-01',
+        tasks: [task({ linkUrl: 'javascript:alert(1)' }), task({ id: 'ok', linkUrl: 'https://example.com' })],
+      })],
+    })))
+    expect(result.current.state.todayDate).toBe(today)
+    expect(result.current.state.tasks[0].completed).toBe(true)
+    expect(result.current.state.history[0].tasks?.[0].linkUrl).toBeUndefined()
+    expect(result.current.state.history[0].tasks?.[1].linkUrl).toBe('https://example.com')
   })
 })

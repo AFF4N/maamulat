@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TaskCustomizerScreen } from '../../src/components/TaskCustomizerScreen'
 import { MenuDrawer } from '../../src/components/MenuDrawer'
+import { DEFAULT_CATEGORIES, DEFAULT_TASKS } from '../../src/utils/defaultTasks'
 import { category, state, task } from '../fixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -46,6 +47,78 @@ describe('customizer flows', () => {
     await userEvent.click(screen.getByRole('button', { name: /Yes|Reset to Defaults|Confirm Reset/ }))
     expect(reset).toHaveBeenCalledOnce()
     expect(back).toHaveBeenCalledOnce()
+  })
+  it('offers one-click restore in Add New Section only for deleted default sections', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const save = vi.fn()
+    const customCat = category({ id: 'cat_custom', english: 'My Custom', urdu: 'ذاتی' })
+    const initialTasks = DEFAULT_TASKS.map(t =>
+      t.id === 'fajr_jamaat' ? { ...t, completed: true, completedAt: '2026-06-02T05:00:00Z' } : t
+    )
+    render(
+      <TaskCustomizerScreen
+        initialCategories={[...DEFAULT_CATEGORIES, customCat]}
+        initialTasks={initialTasks}
+        onSave={save}
+        onResetToDefault={vi.fn()}
+        onBackToHome={vi.fn()}
+      />
+    )
+    // Nothing to restore while all default sections are present
+    expect(screen.queryByText(/Restore Default Sections/)).not.toBeInTheDocument()
+
+    // Delete 5 Daily Prayers (first default) and the custom section (last)
+    const deleteButtons = screen.getAllByTitle('Delete Section')
+    await userEvent.click(deleteButtons[0])
+    const remainingDeleteButtons = screen.getAllByTitle('Delete Section')
+    await userEvent.click(remainingDeleteButtons[remainingDeleteButtons.length - 1])
+
+    // Only the default section appears for one-click restore, not the deleted custom section
+    expect(screen.getByText(/Restore Default Sections/)).toBeInTheDocument()
+    const restoreBtn = screen.getByRole('button', { name: /5 Daily Prayers/ })
+    expect(screen.queryByRole('button', { name: /My Custom/ })).not.toBeInTheDocument()
+
+    // One click restores it back at index 0 with its 5 default prayers and preserves Fajr completion
+    await userEvent.click(restoreBtn)
+    expect(screen.queryByText(/Restore Default Sections/)).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getAllByRole('button', { name: /Save Changes/ })[0])
+    const [savedCategories, savedTasks] = save.mock.calls[0]
+    expect(savedCategories[0].id).toBe('salah')
+    const restoredSalahTasks = savedTasks.filter((t: { category: string }) => t.category === 'salah')
+    expect(restoredSalahTasks).toHaveLength(5)
+    expect(restoredSalahTasks.find((t: { id: string }) => t.id === 'fajr_jamaat')).toMatchObject({
+      completed: true,
+      completedAt: '2026-06-02T05:00:00Z',
+    })
+  })
+  it('customizes default Sleep & Wake times and supports removing and restoring the section', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const save = vi.fn()
+    render(
+      <TaskCustomizerScreen
+        initialCategories={DEFAULT_CATEGORIES}
+        initialTasks={DEFAULT_TASKS}
+        initialSleepWake={{ enabled: true, defaultSleepTime: '09:00 PM', defaultWakeTime: '03:00 AM' }}
+        onSave={save}
+        onResetToDefault={vi.fn()}
+        onBackToHome={vi.fn()}
+      />
+    )
+    // Remove Sleep & Wake section -> appears under Restore Default Sections
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Sleep & Wake Section' }))
+    const restoreBtn = screen.getByRole('button', { name: /Sleep & Wake Schedule/ })
+    await userEvent.click(restoreBtn)
+
+    // Pick custom default times (10:30 PM & 04:30 AM) and save
+    await userEvent.click(screen.getByRole('button', { name: '10:30 PM' }))
+    await userEvent.click(screen.getByRole('button', { name: '04:30 AM' }))
+    await userEvent.click(screen.getAllByRole('button', { name: /Save Changes/ })[0])
+    expect(save).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.any(Array),
+      { enabled: true, defaultSleepTime: '10:30 PM', defaultWakeTime: '04:30 AM' }
+    )
   })
 })
 

@@ -139,7 +139,7 @@ export const CustomizerSectionCard: React.FC<CustomizerSectionCardProps> = ({
               value={cat.urdu}
               onChange={(e) => onUpdateCategory({ urdu: e.target.value })}
               placeholder="سیکشن کا نام (Urdu)"
-              className="arabic-text text-left text-sm sm:text-base font-bold bg-transparent border-b border-transparent hover:border-paper-300 focus:border-sage-500 focus:outline-none text-ink-700 dark:text-ink-300 px-1"
+              className="urdu-text text-left text-sm sm:text-base font-bold bg-transparent border-b border-transparent hover:border-paper-300 focus:border-sage-500 focus:outline-none text-ink-700 dark:text-ink-300 px-1"
             />
           </div>
         </div>
@@ -277,7 +277,7 @@ export const CustomizerSectionCard: React.FC<CustomizerSectionCardProps> = ({
                   value={newTaskUrdu}
                   onChange={(e) => setNewTaskUrdu(e.target.value)}
                   placeholder="ٹاسک کا نام (اردو)"
-                  className="arabic-text text-left text-xs px-2.5 py-1.5 rounded-lg border border-sage-300 dark:border-sage-700 bg-white dark:bg-ink-850 focus:outline-none text-ink-900 dark:text-white"
+                  className="urdu-text text-left text-xs px-2.5 py-1.5 rounded-lg border border-sage-300 dark:border-sage-700 bg-white dark:bg-ink-850 focus:outline-none text-ink-900 dark:text-white"
                 />
               </div>
 

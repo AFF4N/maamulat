@@ -1,39 +1,23 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Moon, Sun, Clock, Minus, Plus } from 'lucide-react';
 import { format12HourTime, shiftTimeByMinutes } from '../utils/dateUtils';
+import {
+  SLEEP_PRESETS,
+  WAKE_PRESETS,
+  DEFAULT_SLEEP_TIME,
+  DEFAULT_WAKE_TIME,
+} from '../utils/defaultTasks';
 
 interface SleepWakeCardProps {
   sleepTime: string;
   wakeTime: string;
   onSleepTimeChange: (time: string) => void;
   onWakeTimeChange: (time: string) => void;
+  defaultSleepTime?: string;
+  defaultWakeTime?: string;
+  subtitle?: string;
+  headerAction?: React.ReactNode;
 }
-
-// Sleep times from 9:00 PM to 12:00 AM
-const SLEEP_PRESETS = [
-  '09:00 PM',
-  '09:30 PM',
-  '10:00 PM',
-  '10:30 PM',
-  '11:00 PM',
-  '11:30 PM',
-  '12:00 AM',
-];
-
-// Wake times from Tahajjud till Chasht (3:00 AM to 8:00 AM) across Pakistan seasons
-const WAKE_PRESETS = [
-  '03:00 AM',
-  '03:30 AM',
-  '04:00 AM',
-  '04:30 AM',
-  '05:00 AM',
-  '05:30 AM',
-  '06:00 AM',
-  '06:30 AM',
-  '07:00 AM',
-  '07:30 AM',
-  '08:00 AM',
-];
 
 const HOURS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
 const MINUTES = ['00', '15', '30', '45'];
@@ -42,7 +26,7 @@ const PERIODS: ('AM' | 'PM')[] = ['AM', 'PM'];
 function split12HourParts(formattedTime: string): { hour: string; minute: string; period: 'AM' | 'PM' } {
   const match = formattedTime.match(/^(\d{2}):(\d{2})\s*(AM|PM)$/i);
   if (!match) {
-    return { hour: '11', minute: '30', period: 'PM' };
+    return { hour: '09', minute: '00', period: 'PM' };
   }
   return {
     hour: match[1],
@@ -56,7 +40,7 @@ interface TimePresetBoxProps {
   urduLabel: string;
   englishLabel: string;
   time: string;
-  presets: string[];
+  presets: readonly string[];
   colorTheme: 'indigo' | 'amber';
   onTimeChange: (time: string) => void;
   fallbackTime: string;
@@ -87,7 +71,10 @@ const TimePresetBox: React.FC<TimePresetBoxProps> = ({
     : 'hover:border-amber-300 dark:hover:border-amber-700';
 
   const displayTime = format12HourTime(time, fallbackTime);
-  const { hour, minute, period } = split12HourParts(displayTime);
+  const isUnset = displayTime === '--';
+  const { hour, minute, period } = split12HourParts(
+    isUnset ? format12HourTime(fallbackTime, fallbackTime) : displayTime
+  );
 
   const handleStepMinutes = (delta: number) => {
     const updated = shiftTimeByMinutes(time, delta, fallbackTime);
@@ -124,7 +111,7 @@ const TimePresetBox: React.FC<TimePresetBoxProps> = ({
           <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-700 dark:text-ink-300">
             {icon}
             <span>{englishLabel}</span>
-            <span className="arabic-text text-sm font-bold">{urduLabel}</span>
+            <span className="urdu-text text-sm font-bold">{urduLabel}</span>
           </div>
           <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${badgeClasses}`} dir="ltr">
             {displayTime}
@@ -162,12 +149,18 @@ const TimePresetBox: React.FC<TimePresetBoxProps> = ({
             className="flex-1 min-w-0 px-3.5 py-2 text-left text-xs font-semibold tracking-wide text-ink-900 dark:text-white bg-transparent hover:bg-paper-50/80 dark:hover:bg-ink-700/40 focus:outline-none transition-colors flex items-center gap-1.5"
             dir="ltr"
           >
-            <span className="tabular-nums">
-              {hour} : {minute}
-            </span>
-            <span className="text-[11px] font-semibold text-ink-500 dark:text-ink-300 ml-0.5">
-              {period}
-            </span>
+            {isUnset ? (
+              <span className="tabular-nums text-ink-400 dark:text-ink-500">--</span>
+            ) : (
+              <>
+                <span className="tabular-nums">
+                  {hour} : {minute}
+                </span>
+                <span className="text-[11px] font-semibold text-ink-500 dark:text-ink-300 ml-0.5">
+                  {period}
+                </span>
+              </>
+            )}
           </button>
 
           {/* Flush − and + Stepper Buttons (±15m) */}
@@ -200,7 +193,7 @@ const TimePresetBox: React.FC<TimePresetBoxProps> = ({
             role="dialog"
             aria-label={`${englishLabel} time picker menu`}
             dir="ltr"
-            className="absolute left-0 right-0 bottom-[calc(100%-0.25rem)] z-30 p-2.5 rounded-xl bg-white dark:bg-ink-800 border border-paper-300 dark:border-ink-650 shadow-xl animate-popover space-y-2"
+            className="absolute left-0 right-0 bottom-[calc(100%-0.25rem)] z-40 p-2.5 rounded-xl bg-white dark:bg-ink-800 border border-paper-300 dark:border-ink-650 shadow-xl animate-popover space-y-2"
           >
             {/* Hours Grid (01 - 12) */}
             <div>
@@ -286,6 +279,10 @@ export const SleepWakeCard: React.FC<SleepWakeCardProps> = ({
   wakeTime,
   onSleepTimeChange,
   onWakeTimeChange,
+  defaultSleepTime = DEFAULT_SLEEP_TIME,
+  defaultWakeTime = DEFAULT_WAKE_TIME,
+  subtitle,
+  headerAction,
 }) => {
   return (
     <section className="rounded-2xl p-3.5 sm:p-4 bg-white dark:bg-ink-800 border border-paper-300 dark:border-ink-700/80 shadow-soft-sm space-y-3">
@@ -295,16 +292,19 @@ export const SleepWakeCard: React.FC<SleepWakeCardProps> = ({
           <span className="text-lg flex-shrink-0 select-none">🟤</span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-row-reverse items-baseline justify-between gap-2">
-              <h2 className="arabic-text text-lg sm:text-xl font-bold text-ink-900 dark:text-white leading-tight">
+              <h2 className="urdu-text text-lg sm:text-xl font-bold text-ink-900 dark:text-white leading-tight">
                 سونے اور جاگنے کا وقت
               </h2>
               <span className="text-xs text-ink-500 dark:text-ink-400 font-medium">
                 Sleep & Wake Schedule
               </span>
             </div>
+            {subtitle && (
+              <p className="text-[11px] text-ink-500 dark:text-ink-400 mt-0.5">{subtitle}</p>
+            )}
           </div>
         </div>
-        <Clock className="w-4 h-4 text-ink-400 flex-shrink-0" />
+        {headerAction ?? <Clock className="w-4 h-4 text-ink-400 flex-shrink-0" />}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -317,7 +317,7 @@ export const SleepWakeCard: React.FC<SleepWakeCardProps> = ({
           presets={SLEEP_PRESETS}
           colorTheme="indigo"
           onTimeChange={onSleepTimeChange}
-          fallbackTime="11:30 PM"
+          fallbackTime={defaultSleepTime}
         />
 
         {/* Wake Time Box */}
@@ -329,7 +329,7 @@ export const SleepWakeCard: React.FC<SleepWakeCardProps> = ({
           presets={WAKE_PRESETS}
           colorTheme="amber"
           onTimeChange={onWakeTimeChange}
-          fallbackTime="05:00 AM"
+          fallbackTime={defaultWakeTime}
         />
       </div>
     </section>

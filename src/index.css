@@ -6,9 +6,12 @@
 
 @layer base {
   :root {
-    --app-font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --app-font-serif: 'Fraunces', Georgia, serif;
+    /* Urdu font token — revert to 'Noto Naskh Arabic', 'Amiri' if needed */
+    --app-font-urdu: 'Gulzar';
     --app-font-arabic: 'Noto Naskh Arabic', 'Amiri', serif;
+    --app-font-sans: 'Plus Jakarta Sans', var(--app-font-urdu), system-ui, sans-serif;
+    --app-font-serif: 'Fraunces', var(--app-font-urdu), Georgia, serif;
+    --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', var(--app-font-urdu), 'Courier New', monospace;
   }
 
   body {
@@ -29,8 +32,13 @@
   direction: rtl;
 }
 
+.urdu-text {
+  font-family: var(--app-font-urdu), serif;
+  direction: rtl;
+}
+
 .bilingual-urdu {
-  font-family: var(--app-font-arabic);
+  font-family: var(--app-font-urdu), serif;
 }
 
 .serif-display {

@@ -48,7 +48,7 @@ export interface DayRecord {
   totalCount: number;
   hasanatEarned: number;
   takbeerOola: number;        // 0 to 5
-  sleepTime: string;          // e.g. "11:30 PM"
+  sleepTime: string;          // e.g. "11:00 PM"
   wakeTime: string;           // e.g. "05:00 AM"
   status: 'completed' | 'partial' | 'missed';
   reportText?: string;        // Full WhatsApp formatted text report
@@ -69,8 +69,11 @@ export interface MaamulatState {
   };
   totalHasanat: number;
   takbeerOola: number;        // 0 to 5
-  sleepTime: string;          // e.g. "11:30 PM"
-  wakeTime: string;           // e.g. "05:00 AM"
+  sleepTime: string;          // e.g. "09:00 PM"
+  wakeTime: string;           // e.g. "03:00 AM"
+  defaultSleepTime?: string;  // auto-selected on each new day (defaults to first preset)
+  defaultWakeTime?: string;   // auto-selected on each new day (defaults to first preset)
+  showSleepWakeCard?: boolean; // default true; false when removed in Customizer
   categories: CategoryConfig[]; // customizable sections
   tasks: MaamulatTask[];
   history: DayRecord[];

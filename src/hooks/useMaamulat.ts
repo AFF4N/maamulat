@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { MaamulatState, DayRecord, CategoryConfig, MaamulatTask } from '../types';
-import { DEFAULT_TASKS, DEFAULT_CATEGORIES, LEGACY_DEFAULT_HASANAT } from '../utils/defaultTasks';
+import {
+  DEFAULT_TASKS,
+  DEFAULT_CATEGORIES,
+  LEGACY_DEFAULT_HASANAT,
+  DEFAULT_SLEEP_TIME,
+  DEFAULT_WAKE_TIME,
+} from '../utils/defaultTasks';
 import { estimateTilawatHasanat, extractDhikrCount, removeDhikrCountFromTitle } from '../utils/formatUtils';
 import { isSafeHttpUrl } from '../utils/backupUtils';
 import {
@@ -54,8 +60,11 @@ function getInitialState(): MaamulatState {
     },
     totalHasanat: 0,
     takbeerOola: 0,
-    sleepTime: '11:30 PM',
-    wakeTime: '05:00 AM',
+    sleepTime: DEFAULT_SLEEP_TIME,
+    wakeTime: DEFAULT_WAKE_TIME,
+    defaultSleepTime: DEFAULT_SLEEP_TIME,
+    defaultWakeTime: DEFAULT_WAKE_TIME,
+    showSleepWakeCard: true,
     categories: DEFAULT_CATEGORIES,
     tasks: DEFAULT_TASKS,
     history: [],
@@ -314,6 +323,8 @@ function performRollover(oldState: MaamulatState, newTodayStr: string): Maamulat
       lastActiveDate: newTodayStr,
     },
     takbeerOola: 0,
+    sleepTime: oldState.defaultSleepTime || DEFAULT_SLEEP_TIME,
+    wakeTime: oldState.defaultWakeTime || DEFAULT_WAKE_TIME,
     tasks: resetTasks,
     history: trimmedHistory,
   };
@@ -822,8 +833,11 @@ export function useMaamulat() {
     sanitized.goalMaxDays = sanitized.goalMaxDays ?? sanitized.chillaMaxDays ?? 40;
     sanitized.totalHasanat = typeof sanitized.totalHasanat === 'number' ? sanitized.totalHasanat : 0;
     sanitized.takbeerOola = typeof sanitized.takbeerOola === 'number' ? sanitized.takbeerOola : 0;
-    sanitized.sleepTime = sanitized.sleepTime || '11:30 PM';
-    sanitized.wakeTime = sanitized.wakeTime || '05:00 AM';
+    sanitized.defaultSleepTime = sanitized.defaultSleepTime || DEFAULT_SLEEP_TIME;
+    sanitized.defaultWakeTime = sanitized.defaultWakeTime || DEFAULT_WAKE_TIME;
+    sanitized.showSleepWakeCard = sanitized.showSleepWakeCard !== false;
+    sanitized.sleepTime = sanitized.sleepTime || sanitized.defaultSleepTime;
+    sanitized.wakeTime = sanitized.wakeTime || sanitized.defaultWakeTime;
     sanitized.hijriAdjustment = typeof sanitized.hijriAdjustment === 'number' ? sanitized.hijriAdjustment : 0;
 
     // Only roll forward if backup is from a past date (do not wipe tasks for future-dated/timezone-ahead backups)
@@ -883,29 +897,55 @@ export function useMaamulat() {
     });
   }, [saveState]);
 
-  // Update categories and tasks (from customizer screen)
-  const updateCategoriesAndTasks = useCallback((newCategories: CategoryConfig[], newTasks: MaamulatTask[]) => {
-    saveState(prev => ({
-      ...prev,
-      categories: newCategories,
-      tasks: newTasks,
-    }));
+  // Update categories, tasks, and optional Sleep & Wake defaults (from customizer screen)
+  const updateCategoriesAndTasks = useCallback((
+    newCategories: CategoryConfig[],
+    newTasks: MaamulatTask[],
+    sleepWake?: { enabled: boolean; defaultSleepTime: string; defaultWakeTime: string }
+  ) => {
+    saveState(prev => {
+      if (!sleepWake) {
+        return { ...prev, categories: newCategories, tasks: newTasks };
+      }
+      const prevDefaultSleep = prev.defaultSleepTime || DEFAULT_SLEEP_TIME;
+      const prevDefaultWake = prev.defaultWakeTime || DEFAULT_WAKE_TIME;
+      return {
+        ...prev,
+        categories: newCategories,
+        tasks: newTasks,
+        showSleepWakeCard: sleepWake.enabled,
+        defaultSleepTime: sleepWake.defaultSleepTime,
+        defaultWakeTime: sleepWake.defaultWakeTime,
+        // Reflect new defaults immediately today if user hasn't picked a custom time yet
+        sleepTime: prev.sleepTime === prevDefaultSleep ? sleepWake.defaultSleepTime : prev.sleepTime,
+        wakeTime: prev.wakeTime === prevDefaultWake ? sleepWake.defaultWakeTime : prev.wakeTime,
+      };
+    });
   }, [saveState]);
 
-  // Reset categories and tasks to original defaults
+  // Reset categories, tasks, and Sleep & Wake settings to original defaults
   const resetCategoriesAndTasksToDefault = useCallback(() => {
-    saveState(prev => ({
-      ...prev,
-      categories: DEFAULT_CATEGORIES,
-      tasks: DEFAULT_TASKS.map(dt => {
-        const existing = prev.tasks.find(t => t.id === dt.id);
-        return {
-          ...dt,
-          completed: existing ? existing.completed : false,
-          completedAt: existing ? existing.completedAt : undefined,
-        };
-      }),
-    }));
+    saveState(prev => {
+      const prevDefaultSleep = prev.defaultSleepTime || DEFAULT_SLEEP_TIME;
+      const prevDefaultWake = prev.defaultWakeTime || DEFAULT_WAKE_TIME;
+      return {
+        ...prev,
+        categories: DEFAULT_CATEGORIES,
+        showSleepWakeCard: true,
+        defaultSleepTime: DEFAULT_SLEEP_TIME,
+        defaultWakeTime: DEFAULT_WAKE_TIME,
+        sleepTime: prev.sleepTime === prevDefaultSleep ? DEFAULT_SLEEP_TIME : prev.sleepTime,
+        wakeTime: prev.wakeTime === prevDefaultWake ? DEFAULT_WAKE_TIME : prev.wakeTime,
+        tasks: DEFAULT_TASKS.map(dt => {
+          const existing = prev.tasks.find(t => t.id === dt.id);
+          return {
+            ...dt,
+            completed: existing ? existing.completed : false,
+            completedAt: existing ? existing.completedAt : undefined,
+          };
+        }),
+      };
+    });
   }, [saveState]);
 
   // Reset today's state
@@ -913,6 +953,8 @@ export function useMaamulat() {
     saveState(prev => ({
       ...prev,
       takbeerOola: 0,
+      sleepTime: prev.defaultSleepTime || DEFAULT_SLEEP_TIME,
+      wakeTime: prev.defaultWakeTime || DEFAULT_WAKE_TIME,
       tasks: prev.tasks.map(t => ({ ...t, completed: false, completedAt: undefined })),
     }));
   }, [saveState]);

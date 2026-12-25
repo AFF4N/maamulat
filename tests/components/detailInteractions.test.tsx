@@ -23,11 +23,15 @@ describe('task detail actions', () => {
     expect(update).toHaveBeenCalledWith('tilawat_paao', '1 پارہ')
     expect(toggle).not.toHaveBeenCalled()
   })
-  it('closes guidance without changing completion', async () => {
+  it('closes guidance without changing completion via button or Escape', async () => {
     const toggle = vi.fn()
     render(<MaamulatTaskRow task={task({ infoTooltip: 'Read carefully' })} onToggle={toggle} showPop={false} />)
     await userEvent.click(screen.getByLabelText('Guidance info'))
     await userEvent.click(screen.getByLabelText('Close tooltip'))
+    expect(screen.queryByText('Read carefully')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Guidance info'))
+    expect(screen.getByText('Read carefully')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
     expect(screen.queryByText('Read carefully')).not.toBeInTheDocument()
     expect(toggle).not.toHaveBeenCalled()
   })
@@ -57,6 +61,17 @@ describe('schedule controls', () => {
       onSleepTimeChange={sleep} onWakeTimeChange={vi.fn()} />)
     await userEvent.click(screen.getByRole('button', { name: '09:00 PM' }))
     expect(sleep).toHaveBeenCalledWith('09:00 PM')
+  })
+  it('shows -- on selector buttons for unset missed-day times and uses fallback when picking', async () => {
+    const wake = vi.fn()
+    render(<SleepWakeCard sleepTime="--" wakeTime="--" defaultWakeTime="04:00 AM"
+      onSleepTimeChange={vi.fn()} onWakeTimeChange={wake} />)
+    expect(screen.getByLabelText('Sleep: time selector')).toHaveTextContent('--')
+    expect(screen.getByLabelText('Wake: time selector')).toHaveTextContent('--')
+    await userEvent.click(screen.getByLabelText('Wake: time selector'))
+    const dialog = screen.getByRole('dialog', { name: 'Wake: time picker menu' })
+    await userEvent.click(within(dialog).getByRole('button', { name: ':15' }))
+    expect(wake).toHaveBeenCalledWith('04:15 AM')
   })
 })
 

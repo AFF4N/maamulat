@@ -253,7 +253,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amberGold-500"></span>
             </span>
             <div className="flex flex-row-reverse items-center gap-1.5">
-              <span className="arabic-text text-base font-bold text-ink-900 dark:text-white">
+              <span className="urdu-text text-base font-bold text-ink-900 dark:text-white">
                 ہدف یوم:
               </span>
               <span className="font-bold text-amberGold-700 dark:text-amberGold-400 text-base">
