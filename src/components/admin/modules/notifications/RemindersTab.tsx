@@ -67,6 +67,7 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
   const [newScheduleDays, setNewScheduleDays] = useState<number[]>([...ALL_DAYS]);
   const [isAddingReminder, setIsAddingReminder] = useState(false);
   const [sendingReminderIdx, setSendingReminderIdx] = useState<number | null>(null);
+  const isMutating = actionInProgressId !== null || isSavingEdit || isAddingReminder;
 
   const handleStartEditing = (item: ReminderItem) => {
     setEditingId(item.id || null);
@@ -120,8 +121,10 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
         'Failed updating reminder in cloud.'
       );
       if (ok) {
-        if (Array.isArray(data.reminders)) {
-          onRemindersUpdated?.(data.reminders);
+        if (Array.isArray(data.reminders) && onRemindersUpdated) {
+          onRemindersUpdated(data.reminders);
+        } else {
+          await onRefresh();
         }
         setEditingId(null);
         toast.success('Reminder updated', {
@@ -129,7 +132,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             ? `Scheduled for ${formatTimePkt12h(editForm.scheduleTimePkt)} Local • ${formatScheduleDays(editForm.scheduleDays)}`
             : 'Saved to cloud (manual only).'
         });
-        await onRefresh();
       } else {
         toast.error('Update failed', { description: data.error || 'Failed updating reminder' });
       }
@@ -162,8 +164,10 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
         'Failed updating schedule in cloud.'
       );
       if (ok) {
-        if (Array.isArray(data.reminders)) {
-          onRemindersUpdated?.(data.reminders);
+        if (Array.isArray(data.reminders) && onRemindersUpdated) {
+          onRemindersUpdated(data.reminders);
+        } else {
+          await onRefresh();
         }
         if (nextEnabled) {
           toast.success('Auto-schedule enabled', {
@@ -174,7 +178,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             description: `"${item.title}" won't fire automatically.`
           });
         }
-        await onRefresh();
       } else {
         toast.error('Schedule update failed', {
           description: data.error || 'Failed updating schedule'
@@ -227,8 +230,10 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
         'Failed adding reminder to cloud.'
       );
       if (ok) {
-        if (Array.isArray(data.reminders)) {
-          onRemindersUpdated?.(data.reminders);
+        if (Array.isArray(data.reminders) && onRemindersUpdated) {
+          onRemindersUpdated(data.reminders);
+        } else {
+          await onRefresh();
         }
         setNewTitle('');
         setNewBody('');
@@ -241,7 +246,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             ? `Scheduled for ${formatTimePkt12h(chosenTime)} Local • ${formatScheduleDays(chosenDays)}`
             : 'Saved to cloud (manual only).'
         });
-        await onRefresh();
       } else {
         toast.error('Failed to add reminder', {
           description: data.error || 'Failed adding reminder'
@@ -276,14 +280,15 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
         'Failed deleting reminder from cloud.'
       );
       if (resOk) {
-        if (Array.isArray(data.reminders)) {
-          onRemindersUpdated?.(data.reminders);
+        if (Array.isArray(data.reminders) && onRemindersUpdated) {
+          onRemindersUpdated(data.reminders);
+        } else {
+          await onRefresh();
         }
         if (editingId === item.id) setEditingId(null);
         toast.success('Reminder deleted', {
           description: `"${item.title}" removed from cloud.`
         });
-        await onRefresh();
       } else {
         toast.error('Delete failed', { description: data.error || 'Failed deleting reminder' });
       }
@@ -415,7 +420,7 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
         <button
           type="button"
           onClick={handleAddReminder}
-          disabled={isAddingReminder || !newTitle.trim() || !newBody.trim()}
+          disabled={isMutating || !newTitle.trim() || !newBody.trim()}
           className="px-3.5 py-1.5 rounded-xl bg-sage-600 hover:bg-sage-700 text-xs font-bold text-white transition-colors tap-bounce shadow-sm disabled:opacity-50 flex items-center gap-1.5"
         >
           {isAddingReminder ? (
@@ -436,8 +441,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
         {remindersList.map((item, idx) => {
           const isScheduled = Boolean(item.scheduleEnabled);
           const isEditing = editingId === (item.id || `rem_${idx}`);
-          const itemActionKey = item.id || `idx_${idx}`;
-          const isActionInProgress = actionInProgressId === itemActionKey;
 
           if (isEditing) {
             return (
@@ -622,7 +625,7 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleSchedule(item, idx)}
-                      disabled={isActionInProgress}
+                      disabled={isMutating}
                       title={
                         item.scheduleEnabled
                           ? 'Click to pause automatic schedule'
@@ -682,8 +685,9 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
                 <button
                   type="button"
                   onClick={() => handleStartEditing(item)}
+                  disabled={isMutating}
                   title="Edit this reminder"
-                  className="p-1.5 rounded-lg text-ink-400 hover:text-sage-600 dark:hover:text-sage-400 hover:bg-paper-100 dark:hover:bg-ink-800 transition-colors opacity-80 group-hover:opacity-100 shrink-0"
+                  className="p-1.5 rounded-lg text-ink-400 hover:text-sage-600 dark:hover:text-sage-400 hover:bg-paper-100 dark:hover:bg-ink-800 transition-colors opacity-80 group-hover:opacity-100 disabled:opacity-40 shrink-0"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
@@ -691,7 +695,7 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
                 <button
                   type="button"
                   onClick={() => handleDeleteReminder(item, idx)}
-                  disabled={isActionInProgress}
+                  disabled={isMutating}
                   title="Delete reminder"
                   className="p-1.5 rounded-lg text-ink-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-paper-100 dark:hover:bg-ink-800 transition-colors opacity-70 group-hover:opacity-100 shrink-0"
                 >

@@ -3,6 +3,7 @@ import type { MaamulatTask } from '../types';
 import { Check, Info, X, ExternalLink, FileText, Pencil, Sparkles } from 'lucide-react';
 import { TilawatMeasureModal } from './TilawatMeasureModal';
 import { formatHasanat, toUrduDigits } from '../utils/formatUtils';
+import { isSafeHttpUrl } from '../utils/backupUtils';
 
 interface MaamulatTaskRowProps {
   task: MaamulatTask;
@@ -126,7 +127,7 @@ export const MaamulatTaskRow: React.FC<MaamulatTaskRowProps> = ({
             )}
 
             {/* External Resource / PDF Link */}
-            {task.linkUrl && (
+            {isSafeHttpUrl(task.linkUrl) && (
               <div className="mt-1.5">
                 <a
                   href={task.linkUrl}

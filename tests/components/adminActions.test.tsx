@@ -91,14 +91,33 @@ describe('reminder management', () => {
     await userEvent.type(screen.getByPlaceholderText(/Body \(Dua/), ' Text ')
     await userEvent.click(screen.getByLabelText('Auto-schedule this reminder'))
     await userEvent.click(add)
-    await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
-    expect(onRemindersUpdated).toHaveBeenCalledWith(updatedList)
+    await waitFor(() => expect(onRemindersUpdated).toHaveBeenCalledWith(updatedList))
+    expect(refresh).not.toHaveBeenCalled()
     expect(await screen.findByText('Reminder added')).toBeInTheDocument()
     expect(lastBody()).toMatchObject({
       action: 'add-reminder',
       reminder: { title: 'New', body: 'Text', scheduleEnabled: true, scheduleTimePkt: '21:00' },
     })
     expect(add).toBeDisabled()
+  })
+  it('disables other reminder mutations while a toggle request is in flight', async () => {
+    let resolveFetch!: (val: any) => void
+    fetchMock.mockImplementationOnce(() => new Promise((r) => { resolveFetch = r }))
+    const onRemindersUpdated = vi.fn()
+    render(
+      <RemindersTab
+        remindersList={reminders}
+        subscriberCount={2}
+        pin="1234"
+        onRefresh={vi.fn()}
+        onRemindersUpdated={onRemindersUpdated}
+      />
+    )
+    const toggles = screen.getAllByTitle('Click to enable automatic schedule')
+    await userEvent.click(toggles[0])
+    expect(toggles[1]).toBeDisabled()
+    resolveFetch({ ok: true, text: async () => JSON.stringify({ success: true, reminders }) })
+    await waitFor(() => expect(toggles[1]).not.toBeDisabled())
   })
   it('toggles a reminder auto-schedule directly from the card', async () => {
     const refresh = vi.fn()
@@ -170,7 +189,6 @@ describe('admin navigation and scheduled delivery', () => {
       env: { redisConfigured: true, vapidConfigured: true, cronSecretConfigured: true, customPinSet: true },
       subscriberCount: 0, subscribersSample: [], isUsingCustomReminders: true,
       reminders: [], lastCronLog: null, lastBroadcastLog: null,
-      scheduleConfig: { timePkt: '9:00 PM', cronExpression: '0 16 * * *', enabled: true },
     }
     fetchMock.mockResolvedValue({ ok: true, text: async () => JSON.stringify(data) })
     render(<AdminDashboard onBack={vi.fn()} />)

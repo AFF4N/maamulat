@@ -19,7 +19,6 @@ const adminData: AdminState = {
     scheduleEnabled: true, scheduleTimePkt: '21:00', scheduleDays: [0, 1, 2, 3, 4, 5, 6],
   }],
   lastCronLog: null, lastBroadcastLog: null,
-  scheduleConfig: { timePkt: '9:00 PM', cronExpression: '0 16 * * *', enabled: true },
 }
 afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear() })
 
@@ -83,6 +82,20 @@ describe('admin UI', () => {
     expect(await screen.findByPlaceholderText('Enter your PIN')).toBeInTheDocument()
     expect(localStorage.getItem('maamulat_admin_pin')).toBeNull()
     expect(sessionStorage.getItem('maamulat_admin_pin')).toBeNull()
+  })
+  it('does not persist PIN to localStorage on refresh when Remember PIN is unchecked', async () => {
+    localStorage.clear()
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify(adminData) })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<AdminDashboard onBack={vi.fn()} />)
+    await userEvent.click(screen.getByLabelText(/Remember PIN on this browser/i))
+    await userEvent.type(screen.getByPlaceholderText('Enter your PIN'), '1234')
+    await userEvent.click(screen.getByRole('button', { name: /Unlock Dashboard/ }))
+    await waitFor(() => expect(sessionStorage.getItem('maamulat_admin_pin')).toBe('1234'))
+    expect(localStorage.getItem('maamulat_admin_pin')).toBeNull()
+    await userEvent.click(screen.getByTitle('Refresh module stats'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(localStorage.getItem('maamulat_admin_pin')).toBeNull()
   })
   it('renders storage and security diagnostics', () => {
     const { rerender } = render(<DatabaseModule adminData={adminData} onRefresh={vi.fn()} loading={false} />)

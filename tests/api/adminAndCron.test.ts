@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import admin from '../../api/admin'
-import cron, { getPktClock, getPktDateKey, groupSubscriptionsByTimezone, isReminderDue } from '../../api/cron-remind'
+import cron, {
+  getDueReminderDateOffset,
+  getPktClock,
+  getPktDateKey,
+  groupSubscriptionsByTimezone,
+  isReminderDue
+} from '../../api/cron-remind'
 import * as redis from '../../src/utils/redisUtils'
 import * as push from '../../src/utils/pushUtils'
 import { getLocalClock, isValidTimeZone, normalizeTimeZone } from '../../src/utils/timezoneUtils'
@@ -10,8 +16,7 @@ vi.mock('../../src/utils/redisUtils', async (importOriginal) => {
   return {
     ...actual,
     getRedisEnv: vi.fn(), runRedis: vi.fn(), runRedisStrict: vi.fn(), getSubscriptions: vi.fn(), getStoredReminders: vi.fn(),
-    saveStoredReminders: vi.fn(), updateStoredReminder: vi.fn(), setDefaultReminder: vi.fn(),
-    addStoredReminder: vi.fn(), deleteStoredReminder: vi.fn(), resetStoredReminders: vi.fn(),
+    updateStoredReminder: vi.fn(), addStoredReminder: vi.fn(), deleteStoredReminder: vi.fn(),
   }
 })
 vi.mock('../../src/utils/pushUtils', () => ({ initVapid: vi.fn(), dispatchWebPush: vi.fn() }))
@@ -43,10 +48,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('admin authorization and diagnostics', () => {
-  it('rejects unsupported methods and missing or incorrect PINs', async () => {
+  it('rejects unsupported methods, query-string PINs, and missing or incorrect header PINs', async () => {
     expect((await call(admin, { method: 'DELETE' })).code).toBe(405)
     expect((await call(admin, { method: 'GET' })).code).toBe(401)
-    expect((await call(admin, { method: 'GET', query: { pin: 'wrong' } })).code).toBe(401)
+    expect((await call(admin, { method: 'GET', query: { pin: '1234' } })).code).toBe(401)
+    expect((await call(admin, { method: 'GET', headers: { 'x-admin-pin': 'wrong' } })).code).toBe(401)
     vi.stubEnv('ADMIN_PIN', '')
     expect((await call(admin, { method: 'GET' })).code).toBe(500)
   })
@@ -54,7 +60,7 @@ describe('admin authorization and diagnostics', () => {
     vi.mocked(redis.getSubscriptions).mockResolvedValue([
       JSON.stringify({ endpoint: 'https://fcm.googleapis.com/test' }), '{',
     ])
-    const res = await call(admin, { method: 'GET', query: { pin: ' 1234 ' } })
+    const res = await call(admin, { method: 'GET', headers: { 'x-admin-pin': ' 1234 ' } })
     expect(res.code).toBe(200)
     expect(res.data).toMatchObject({ success: true, subscriberCount: 2,
       subscribersSample: [{ platform: 'Google Chrome / Android' }, { platform: 'Web Browser' }],
@@ -64,7 +70,7 @@ describe('admin authorization and diagnostics', () => {
     vi.mocked(redis.getRedisEnv).mockReturnValue({ isConfigured: false })
     expect((await call(admin, { method: 'GET', headers: { 'x-admin-pin': '1234' } })).data)
       .toMatchObject({ subscriberCount: 0, env: { redisConfigured: false } })
-    expect((await post({ action: 'save-schedule' })).code).toBe(500)
+    expect((await post({ action: 'broadcast', title: 'A', body: 'B' })).code).toBe(500)
 
     vi.mocked(redis.getRedisEnv).mockReturnValue({ isConfigured: true })
     vi.mocked(redis.getSubscriptions).mockRejectedValueOnce(new Error('Redis SMEMBERS failed: WRONGPASS'))
@@ -95,22 +101,19 @@ describe('admin actions', () => {
     expect(push.dispatchWebPush).toHaveBeenCalledWith(['sub'], reminder)
   })
   it('validates and saves reminder operations', async () => {
-    vi.mocked(redis.saveStoredReminders).mockResolvedValue([reminder])
     vi.mocked(redis.updateStoredReminder).mockResolvedValue([reminder])
-    vi.mocked(redis.setDefaultReminder).mockResolvedValue([reminder])
     vi.mocked(redis.addStoredReminder).mockResolvedValue([reminder])
     vi.mocked(redis.deleteStoredReminder).mockResolvedValue([reminder])
-    vi.mocked(redis.resetStoredReminders).mockResolvedValue([reminder])
     for (const body of [
-      { action: 'save-reminders', reminders: [] }, { action: 'update-reminder' },
-      { action: 'set-default-reminder' }, { action: 'add-reminder', title: ' ' },
-      { action: 'delete-reminder' }, { action: 'save-schedule' }, { action: 'unknown' },
+      { action: 'update-reminder' },
+      { action: 'add-reminder', title: ' ' },
+      { action: 'delete-reminder' },
+      { action: 'unknown' },
     ]) expect((await post(body)).code).toBe(400)
     for (const body of [
-      { action: 'save-reminders', reminders: [reminder] },
-      { action: 'update-reminder', reminder }, { action: 'set-default-reminder', id: 'r1' },
-      { action: 'add-reminder', reminder }, { action: 'delete-reminder', index: 0 },
-      { action: 'reset-reminders' }, { action: 'save-schedule', schedule: { enabled: true } },
+      { action: 'update-reminder', reminder },
+      { action: 'add-reminder', reminder },
+      { action: 'delete-reminder', index: 0 },
     ]) expect((await post(body)).data).toMatchObject({ success: true })
     vi.mocked(redis.deleteStoredReminder).mockRejectedValueOnce(
       new redis.HttpError(400, 'You must keep at least one reminder')
@@ -129,9 +132,12 @@ describe('cron endpoint', () => {
     expect(getPktDateKey(new Date('2026-12-25T16:00:00.000Z'))).toBe('2026-12-25')
     expect(getPktDateKey(new Date('2026-12-25T19:00:00.000Z'))).toBe('2026-12-26')
   })
-  it('rejects unsupported methods and requires secret, VAPID and Redis configuration', async () => {
+  it('rejects unsupported methods, fails closed when CRON_SECRET is unset, and requires VAPID and Redis configuration', async () => {
     expect((await call(cron, { method: 'HEAD', headers: {} })).code).toBe(405)
     expect((await call(cron, { method: 'GET', headers: {} })).code).toBe(401)
+    vi.stubEnv('CRON_SECRET', '')
+    expect((await call(cron, { method: 'GET', headers: {} })).code).toBe(500)
+    vi.stubEnv('CRON_SECRET', 'secret')
     vi.mocked(push.initVapid).mockReturnValue({ configured: false, error: 'no keys' })
     expect((await call(cron, { method: 'GET', headers: { authorization: 'Bearer secret' } })).code).toBe(500)
     vi.mocked(push.initVapid).mockReturnValue({ configured: true })
@@ -282,6 +288,25 @@ describe('cron endpoint', () => {
     expect(idleRes.code).toBe(200)
     expect(idleRes.data).toMatchObject({ success: true, mode: 'schedule', checkedTimezones: 2, dueCount: 0, sentCount: 0 })
     expect(push.dispatchWebPush).not.toHaveBeenCalled()
+
+    // Midnight wrap-around: reminder at 23:58 Friday checked at 00:01 Saturday matches Friday's slot & lock key
+    const lateFriday = {
+      id: 'rem_late', title: 'Late', body: 'Wrap', url: '/',
+      scheduleEnabled: true, scheduleTimePkt: '23:58', scheduleDays: [5],
+    }
+    const satAfterMidnight = getPktClock(new Date('2026-12-25T19:01:00.000Z')) // 00:01 PKT Sat
+    expect(getDueReminderDateOffset(lateFriday, satAfterMidnight, 5)).toBe(-1)
+    expect(isReminderDue(lateFriday, satAfterMidnight, 5)).toBe(true)
+    vi.mocked(redis.getStoredReminders).mockResolvedValue([lateFriday])
+    vi.mocked(redis.getSubscriptions).mockResolvedValue([pkSub])
+    vi.setSystemTime(new Date('2026-12-25T19:01:00.000Z'))
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK')
+    const wrapRes = await call(cron, { method: 'GET', headers, query: { mode: 'schedule' } })
+    expect(wrapRes.code).toBe(200)
+    expect(redis.runRedisStrict).toHaveBeenCalledWith([
+      'SET', 'maamulat_cron_sent_2026-12-25_rem_late_23:58_Asia/Karachi', expect.any(String), 'EX', 86400, 'NX',
+    ])
     vi.useRealTimers()
   })
 })

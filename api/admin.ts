@@ -4,15 +4,11 @@ import {
   HttpError,
   getRedisEnv,
   runRedis,
-  runRedisStrict,
   getSubscriptions,
   getStoredReminders,
-  saveStoredReminders,
   updateStoredReminder,
-  setDefaultReminder,
   addStoredReminder,
-  deleteStoredReminder,
-  resetStoredReminders
+  deleteStoredReminder
 } from '../src/utils/redisUtils.js';
 import { initVapid, dispatchWebPush } from '../src/utils/pushUtils.js';
 import { DEFAULT_TIMEZONE, normalizeTimeZone } from '../src/utils/timezoneUtils.js';
@@ -42,10 +38,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  const providedPin =
-    (req.headers['x-admin-pin'] as string) ||
-    (req.query.pin as string) ||
-    (req.body && req.body.pin);
+  const providedPin = req.headers['x-admin-pin'] as string | undefined;
 
   if (!providedPin || !pinsMatch(String(providedPin), String(expectedPin))) {
     return res.status(401).json({
@@ -73,16 +66,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let subscribersSample: Array<{ endpoint: string; domain: string; platform: string; timezone?: string }> = [];
     let lastCronLog = null;
     let lastBroadcastLog = null;
-    let scheduleConfig = null;
     let remindersList: any[] = [];
 
     if (envStatus.redisConfigured) {
       try {
-        const [rawSubs, cronLogStr, bcastLogStr, schedStr, storedReminders] = await Promise.all([
+        const [rawSubs, cronLogStr, bcastLogStr, storedReminders] = await Promise.all([
           getSubscriptions(),
           runRedis(['GET', 'maamulat_last_cron_log']),
           runRedis(['GET', 'maamulat_last_broadcast_log']),
-          runRedis(['GET', 'maamulat_schedule_config']),
           getStoredReminders()
         ]);
 
@@ -117,7 +108,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (cronLogStr) try { lastCronLog = typeof cronLogStr === 'string' ? JSON.parse(cronLogStr) : cronLogStr; } catch {}
         if (bcastLogStr) try { lastBroadcastLog = typeof bcastLogStr === 'string' ? JSON.parse(bcastLogStr) : bcastLogStr; } catch {}
-        if (schedStr) try { scheduleConfig = typeof schedStr === 'string' ? JSON.parse(schedStr) : schedStr; } catch {}
 
         return res.status(200).json({
           success: true,
@@ -127,13 +117,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           isUsingCustomReminders: true,
           reminders: remindersList,
           lastCronLog,
-          lastBroadcastLog,
-          scheduleConfig: scheduleConfig || {
-            timePkt: '9:00 PM',
-            cronExpression: '0 16 * * *',
-            enabled: true,
-            description: 'Daily automated evening reminder'
-          }
+          lastBroadcastLog
         });
       } catch (err: any) {
         console.error('Failed reading admin state from Redis:', err);
@@ -152,20 +136,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       isUsingCustomReminders: true,
       reminders: remindersList,
       lastCronLog: null,
-      lastBroadcastLog: null,
-      scheduleConfig: {
-        timePkt: '9:00 PM',
-        cronExpression: '0 16 * * *',
-        enabled: true,
-        description: 'Daily automated evening reminder'
-      }
+      lastBroadcastLog: null
     });
   }
 
   // ----------------------------------------------------------------------
   // POST: Execute Actions
   // ----------------------------------------------------------------------
-  const { action, title, body, url, reminders, reminder, id, index, schedule } = req.body || {};
+  const { action, title, body, url, reminder, id, index } = req.body || {};
 
   if (!envStatus.redisConfigured) {
     return res.status(500).json({
@@ -265,20 +243,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    // 3. Save / Replace Entire Reminders List
-    if (action === 'save-reminders') {
-      if (!Array.isArray(reminders) || reminders.length === 0) {
-        return res.status(400).json({ success: false, error: 'Reminders list must be a non-empty array.' });
-      }
-      const updated = await saveStoredReminders(reminders);
-      return res.status(200).json({
-        success: true,
-        message: `Successfully saved ${updated.length} reminders to cloud.`,
-        reminders: updated
-      });
-    }
-
-    // 4. Update Single Reminder In-place
+    // 3. Update Single Reminder In-place
     if (action === 'update-reminder') {
       if (!reminder || (!reminder.id && index === undefined)) {
         return res.status(400).json({ success: false, error: 'Missing reminder data or id to update.' });
@@ -291,21 +256,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    // 5. Set Reminder as Default
-    if (action === 'set-default-reminder') {
-      const target = id !== undefined ? id : index;
-      if (target === undefined) {
-        return res.status(400).json({ success: false, error: 'Target id or index required.' });
-      }
-      const updated = await setDefaultReminder(target);
-      return res.status(200).json({
-        success: true,
-        message: 'Default reminder updated in cloud.',
-        reminders: updated
-      });
-    }
-
-    // 6. Add New Reminder
+    // 4. Add New Reminder
     if (action === 'add-reminder') {
       const itemToAdd = reminder || { title, body, url };
       if (!itemToAdd.title?.trim() || !itemToAdd.body?.trim()) {
@@ -319,7 +270,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    // 7. Delete Reminder
+    // 5. Delete Reminder
     if (action === 'delete-reminder') {
       const target = id !== undefined ? id : index;
       if (target === undefined) {
@@ -330,28 +281,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         success: true,
         message: 'Reminder deleted from cloud.',
         reminders: updated
-      });
-    }
-
-    // 8. Reset Reminders to Default Curated Collection
-    if (action === 'reset-reminders') {
-      const updated = await resetStoredReminders();
-      return res.status(200).json({
-        success: true,
-        message: 'Reset back to default curated Islamic reminders.',
-        reminders: updated
-      });
-    }
-
-    // 9. Save Schedule Config
-    if (action === 'save-schedule') {
-      if (!schedule) {
-        return res.status(400).json({ success: false, error: 'Missing schedule configuration.' });
-      }
-      await runRedisStrict(['SET', 'maamulat_schedule_config', JSON.stringify(schedule)]);
-      return res.status(200).json({
-        success: true,
-        message: 'Schedule configuration saved.'
       });
     }
 

@@ -1,6 +1,8 @@
 import { ALL_WEEK_DAYS, DAILY_REMINDERS, type DefaultReminder } from '../constants/dailyReminders.js';
 
 export const DEFAULT_SCHEDULE_TIME_PKT = '21:00';
+export const SUBSCRIPTIONS_HASH_KEY = 'maamulat_push_subscriptions_v2';
+export const LEGACY_SUBSCRIPTIONS_SET_KEY = 'maamulat_push_subscriptions';
 
 export function normalizeScheduleTimePkt(time?: unknown, fallback = DEFAULT_SCHEDULE_TIME_PKT): string {
   if (typeof time !== 'string') return fallback;
@@ -139,19 +141,78 @@ export async function runRedis(command: (string | number)[]): Promise<any> {
 }
 
 /**
- * Fetch all push subscriptions from Upstash Set
+ * Fetch all push subscriptions from the endpoint-keyed Hash, merging any legacy Set entries.
+ * shortcut: reads legacy Set alongside Hash, remove once all pre-v2 subscribers have migrated.
  */
 export async function getSubscriptions(): Promise<string[]> {
-  const result = await runRedisStrict(['SMEMBERS', 'maamulat_push_subscriptions']);
-  return Array.isArray(result) ? result : [];
+  const [hashVals, legacySubs] = await Promise.all([
+    runRedisStrict(['HVALS', SUBSCRIPTIONS_HASH_KEY]),
+    runRedis(['SMEMBERS', LEGACY_SUBSCRIPTIONS_SET_KEY])
+  ]);
+  const byEndpoint = new Map<string, string>();
+  const extras: string[] = [];
+
+  for (const source of [legacySubs, hashVals]) {
+    for (const item of Array.isArray(source) ? source : []) {
+      try {
+        const ep = JSON.parse(item)?.endpoint;
+        if (typeof ep === 'string' && ep) {
+          byEndpoint.set(ep, item);
+          continue;
+        }
+      } catch {}
+      extras.push(item);
+    }
+  }
+
+  return [...byEndpoint.values(), ...extras];
 }
 
 /**
- * Remove an expired or invalid subscription from Upstash Set
+ * Atomically store or replace a push subscription keyed by its endpoint.
+ */
+export async function saveSubscription(endpoint: string, subStr: string): Promise<void> {
+  await runRedisStrict(['HSET', SUBSCRIPTIONS_HASH_KEY, endpoint, subStr]);
+}
+
+/**
+ * Delete a push subscription by endpoint from the Hash (plus best-effort legacy Set cleanup).
+ */
+export async function deleteSubscriptionByEndpoint(endpoint: string): Promise<void> {
+  await runRedisStrict(['HDEL', SUBSCRIPTIONS_HASH_KEY, endpoint]);
+  const legacySubs = await runRedis(['SMEMBERS', LEGACY_SUBSCRIPTIONS_SET_KEY]);
+  if (Array.isArray(legacySubs) && legacySubs.length > 0) {
+    const toRemove = legacySubs.filter((item: string) => {
+      try {
+        return JSON.parse(item)?.endpoint === endpoint;
+      } catch {
+        return false;
+      }
+    });
+    if (toRemove.length > 0) {
+      await runRedis(['SREM', LEGACY_SUBSCRIPTIONS_SET_KEY, ...toRemove]);
+    }
+  }
+}
+
+/**
+ * Remove an expired or invalid subscription from Redis
  */
 export async function removeSubscription(subStr: string): Promise<boolean> {
-  const result = await runRedis(['SREM', 'maamulat_push_subscriptions', subStr]);
-  return Boolean(result);
+  let endpoint: string | undefined;
+  try {
+    const parsed = JSON.parse(subStr);
+    if (typeof parsed?.endpoint === 'string' && parsed.endpoint) {
+      endpoint = parsed.endpoint;
+    }
+  } catch {}
+
+  const ops: Promise<any>[] = [runRedis(['SREM', LEGACY_SUBSCRIPTIONS_SET_KEY, subStr])];
+  if (endpoint) {
+    ops.unshift(runRedis(['HDEL', SUBSCRIPTIONS_HASH_KEY, endpoint]));
+  }
+  const results = await Promise.all(ops);
+  return results.some(Boolean);
 }
 
 /**
@@ -253,28 +314,6 @@ export async function updateStoredReminder(
 }
 
 /**
- * Set a specific reminder as the default in Redis
- */
-export async function setDefaultReminder(idOrIndex: string | number): Promise<DefaultReminder[]> {
-  const isId = typeof idOrIndex === 'string';
-  return mutateStoredReminders((list) => {
-    let matched = false;
-    const updated = list.map((item, i) => {
-      const isMatch = isId ? item.id === idOrIndex : i === idOrIndex;
-      if (isMatch) matched = true;
-      return {
-        ...item,
-        isDefault: isMatch
-      };
-    });
-    if (!matched) {
-      throw new HttpError(404, 'Reminder not found.');
-    }
-    return updated;
-  });
-}
-
-/**
  * Add a new reminder to Redis
  */
 export async function addStoredReminder(reminder: {
@@ -316,12 +355,5 @@ export async function deleteStoredReminder(idOrIndex: string | number): Promise<
     }
     return next;
   });
-}
-
-/**
- * Reset all reminders back to DAILY_REMINDERS in Redis
- */
-export async function resetStoredReminders(): Promise<DefaultReminder[]> {
-  return saveStoredReminders(DAILY_REMINDERS);
 }
 

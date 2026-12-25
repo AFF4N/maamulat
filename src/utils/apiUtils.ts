@@ -13,7 +13,9 @@ export async function parseJsonResponse<T = any>(
   try {
     return JSON.parse(text) as T;
   } catch {
-    return { error: text?.trim() || fallbackError } as T;
+    const trimmed = text?.trim() || '';
+    const isHtmlOrOversized = !trimmed || trimmed.startsWith('<') || trimmed.length > 200;
+    return { error: isHtmlOrOversized ? fallbackError : trimmed } as T;
   }
 }
 

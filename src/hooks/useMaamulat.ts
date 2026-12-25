@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { MaamulatState, DayRecord, CategoryConfig, MaamulatTask } from '../types';
 import { DEFAULT_TASKS, DEFAULT_CATEGORIES, LEGACY_DEFAULT_HASANAT } from '../utils/defaultTasks';
 import { estimateTilawatHasanat, extractDhikrCount, removeDhikrCountFromTitle } from '../utils/formatUtils';
+import { isSafeHttpUrl } from '../utils/backupUtils';
 import {
   getTodayLocalDateString,
   formatUrduDate,
@@ -158,8 +159,8 @@ function getInitialState(): MaamulatState {
       parsed.tasks = DEFAULT_TASKS;
     }
 
-    // Check for date rollover
-    if (parsed.todayDate !== todayStr) {
+    // Check for forward date rollover (ignore backward clock/timezone jumps to avoid wiping today's sheet)
+    if (getDayDifference(todayStr, parsed.todayDate) > 0) {
       return performRollover(parsed, todayStr);
     }
 
@@ -189,6 +190,9 @@ function getInitialState(): MaamulatState {
  */
 function performRollover(oldState: MaamulatState, newTodayStr: string): MaamulatState {
   const daysPassed = getDayDifference(newTodayStr, oldState.todayDate);
+  if (daysPassed <= 0) {
+    return oldState;
+  }
 
   // Snapshot the old day based on active tasks
   const activeTasks = oldState.tasks.filter(t => !t.hidden);
@@ -236,10 +240,11 @@ function performRollover(oldState: MaamulatState, newTodayStr: string): Maamulat
 
   const syncWithStreak = oldState.syncGoalWithStreak === true;
 
-  // If daysPassed > 1, backfill missing calendar days as 'missed' so history has no gaps
+  // If daysPassed > 1, backfill at most the 89 most recent missed days (history is capped at 90)
   const gapRecords: DayRecord[] = [];
   if (daysPassed > 1) {
-    for (let i = 1; i < daysPassed; i++) {
+    const startGap = Math.max(1, daysPassed - 89);
+    for (let i = startGap; i < daysPassed; i++) {
       const gapDate = addDays(oldState.todayDate, i);
       const gapGoalDay = syncWithStreak
         ? (i === 1 && status === 'completed' ? currentGoalDay + 1 : 1)
@@ -326,6 +331,26 @@ export function useMaamulat() {
   const [state, setState] = useState<MaamulatState>(getInitialState);
   const [selectedDateOverride, setSelectedDateOverride] = useState<string | null>(null);
   const [recentHasanatPop, setRecentHasanatPop] = useState<{ id: string; amount: number } | null>(null);
+  const popTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerHasanatPop = useCallback((id: string, amount: number) => {
+    if (popTimerRef.current) {
+      clearTimeout(popTimerRef.current);
+    }
+    setRecentHasanatPop({ id, amount });
+    popTimerRef.current = setTimeout(() => {
+      setRecentHasanatPop(null);
+      popTimerRef.current = null;
+    }, 900);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (popTimerRef.current) {
+        clearTimeout(popTimerRef.current);
+      }
+    };
+  }, []);
 
   // Selected date defaults to state.todayDate if no past date is selected
   const selectedDate = selectedDateOverride ?? state.todayDate;
@@ -365,11 +390,11 @@ export function useMaamulat() {
     });
   }, []);
 
-  // Periodic check for calendar midnight rollover while app is left open
+  // Periodic check for forward calendar midnight rollover while app is left open
   useEffect(() => {
     const interval = setInterval(() => {
       const currentToday = getTodayLocalDateString();
-      if (state.todayDate !== currentToday) {
+      if (getDayDifference(currentToday, state.todayDate) > 0) {
         saveState(prev => performRollover(prev, currentToday));
       }
     }, 60 * 1000); // check every minute
@@ -432,6 +457,27 @@ export function useMaamulat() {
   // Toggle a task (handles both Today and editing any past day in history!)
   const toggleTask = useCallback((taskId: string) => {
     if (!isViewingPastDay) {
+      // Compute side effects outside the setState updater so StrictMode doesn't double-fire them
+      const currentTask = state.tasks.find(t => t.id === taskId);
+      if (currentTask && !currentTask.completed) {
+        const multiplier = getHasanatMultiplier(state.todayDate, state.hijriAdjustment);
+        triggerHasanatPop(taskId, currentTask.hasanat * multiplier);
+        const visibleTasks = state.tasks.filter(t => !t.hidden);
+        const willCompleteAll =
+          visibleTasks.length > 0 &&
+          visibleTasks.every(t => (t.id === taskId ? true : t.completed));
+        if (willCompleteAll) {
+          try {
+            confetti({
+              particleCount: 50,
+              spread: 60,
+              origin: { y: 0.7 },
+              colors: ['#2D5A43', '#C59438', '#E3EDE7']
+            });
+          } catch {}
+        }
+      }
+
       // Normal Today toggle
       saveState(prev => {
         const task = prev.tasks.find(t => t.id === taskId);
@@ -441,11 +487,6 @@ export function useMaamulat() {
         const multiplier = getHasanatMultiplier(prev.todayDate, prev.hijriAdjustment);
         const effectiveHasanat = task.hasanat * multiplier;
         const hasanatDelta = isNowCompleted ? effectiveHasanat : -effectiveHasanat;
-
-        if (isNowCompleted) {
-          setRecentHasanatPop({ id: taskId, amount: effectiveHasanat });
-          setTimeout(() => setRecentHasanatPop(null), 900);
-        }
 
         const updatedTasks = prev.tasks.map(t =>
           t.id === taskId
@@ -457,19 +498,6 @@ export function useMaamulat() {
             : t
         );
 
-        // Check if all tasks completed!
-        const allCompleted = updatedTasks.every(t => t.completed);
-        if (allCompleted && !task.completed) {
-          try {
-            confetti({
-              particleCount: 50,
-              spread: 60,
-              origin: { y: 0.7 },
-              colors: ['#2D5A43', '#C59438', '#E3EDE7']
-            });
-          } catch {}
-        }
-
         return {
           ...prev,
           totalHasanat: Math.max(0, prev.totalHasanat + hasanatDelta),
@@ -477,6 +505,17 @@ export function useMaamulat() {
         };
       });
     } else {
+      const currentRecPreview = (state.history || []).find(r => r.date === selectedDate);
+      const previewTasks =
+        currentRecPreview?.tasks && currentRecPreview.tasks.length > 0
+          ? currentRecPreview.tasks
+          : state.tasks;
+      const previewTarget = previewTasks.find(t => t.id === taskId);
+      if (currentRecPreview && previewTarget && !previewTarget.completed) {
+        const multiplier = getHasanatMultiplier(currentRecPreview.date, state.hijriAdjustment);
+        triggerHasanatPop(taskId, previewTarget.hasanat * multiplier);
+      }
+
       // Editing a past day's record!
       saveState(prev => {
         const historyCopy = [...(prev.history || [])];
@@ -495,11 +534,6 @@ export function useMaamulat() {
         const multiplier = getHasanatMultiplier(currentRec.date, prev.hijriAdjustment);
         const effectiveHasanat = targetTask.hasanat * multiplier;
         const hasanatDelta = isNowCompleted ? effectiveHasanat : -effectiveHasanat;
-
-        if (isNowCompleted) {
-          setRecentHasanatPop({ id: taskId, amount: effectiveHasanat });
-          setTimeout(() => setRecentHasanatPop(null), 900);
-        }
 
         targetTask.completed = isNowCompleted;
         targetTask.completedAt = isNowCompleted ? new Date().toISOString() : undefined;
@@ -563,7 +597,7 @@ export function useMaamulat() {
         };
       });
     }
-  }, [isViewingPastDay, selectedDate, saveState]);
+  }, [isViewingPastDay, selectedDate, saveState, state.tasks, state.todayDate, state.hijriAdjustment, state.history, triggerHasanatPop]);
 
   // Adjust Takbeer-e-Oola counter (0 to 5)
   const adjustTakbeerOola = useCallback((delta: number) => {
@@ -765,18 +799,24 @@ export function useMaamulat() {
       sanitized.categories = DEFAULT_CATEGORIES;
     }
 
-    // Merge tasks with defaults if new attributes were added
-    sanitized.tasks = sanitized.tasks.map((existing: any) => {
+    // Merge tasks with defaults and strip unsafe linkUrl protocols from untrusted backups
+    const sanitizeTask = (existing: any) => {
       const dt = DEFAULT_TASKS.find(x => x.id === existing.id);
-      return {
-        ...dt,
-        ...existing,
-      };
-    });
+      const merged = { ...dt, ...existing };
+      if (merged.linkUrl !== undefined && !isSafeHttpUrl(merged.linkUrl)) {
+        delete merged.linkUrl;
+      }
+      return merged;
+    };
+    sanitized.tasks = sanitized.tasks.map(sanitizeTask);
 
     // Ensure version and fields
     sanitized.version = 2;
-    sanitized.history = Array.isArray(sanitized.history) ? sanitized.history : [];
+    sanitized.history = Array.isArray(sanitized.history)
+      ? sanitized.history.map((rec: DayRecord) =>
+          rec && Array.isArray(rec.tasks) ? { ...rec, tasks: rec.tasks.map(sanitizeTask) } : rec
+        )
+      : [];
     // TODO(legacy-migration): Remove chillaDay/chillaMaxDays backup fallback once legacy backups are no longer supported.
     sanitized.goalDay = sanitized.goalDay ?? sanitized.chillaDay ?? 1;
     sanitized.goalMaxDays = sanitized.goalMaxDays ?? sanitized.chillaMaxDays ?? 40;
@@ -786,8 +826,8 @@ export function useMaamulat() {
     sanitized.wakeTime = sanitized.wakeTime || '05:00 AM';
     sanitized.hijriAdjustment = typeof sanitized.hijriAdjustment === 'number' ? sanitized.hijriAdjustment : 0;
 
-    // If backup is from a previous date, perform rollover to today so history and streaks are retained
-    if (sanitized.todayDate && sanitized.todayDate !== todayStr) {
+    // Only roll forward if backup is from a past date (do not wipe tasks for future-dated/timezone-ahead backups)
+    if (sanitized.todayDate && getDayDifference(todayStr, sanitized.todayDate) > 0) {
       sanitized = performRollover(sanitized, todayStr);
     } else {
       sanitized.todayDate = todayStr;
@@ -955,8 +995,6 @@ export function useMaamulat() {
     setGoalCurrentDay,
     setGoalTargetDays,
     setSyncGoalWithStreak,
-    // TODO(legacy-migration): Remove setChillaDay alias once all callers use setGoalCurrentDay.
-    setChillaDay: setGoalCurrentDay, // alias
     setMurrabiContact,
     setHijriAdjustment,
     simulateNextDay,

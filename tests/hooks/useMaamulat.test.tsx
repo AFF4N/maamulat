@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import confetti from 'canvas-confetti'
 import { useMaamulat } from '../../src/hooks/useMaamulat'
 import { category, record, state, task } from '../fixtures'
 
@@ -41,13 +42,15 @@ describe('initialization and persistence', () => {
     expect(result.current.state.todayDate).toBe(today)
     expect(result.current.state.tasks.length).toBeGreaterThan(0)
   })
-  it('persists toggles, timestamps and earned points, and reverses them', () => {
+  it('persists toggles, timestamps and earned points, fires confetti ignoring hidden tasks, and reverses them', () => {
+    vi.mocked(confetti).mockClear()
     seed({ totalHasanat: 0, tasks: [task(), task({ id: 'hidden', hidden: true })] })
     const { result } = renderHook(() => useMaamulat())
     act(() => result.current.toggleTask('task-1'))
     expect(result.current.state.tasks[0]).toMatchObject({ completed: true, completedAt: expect.any(String) })
     expect(result.current.state.totalHasanat).toBe(100)
     expect(result.current.completionPercentage).toBe(100)
+    expect(confetti).toHaveBeenCalledOnce()
     expect(JSON.parse(localStorage.getItem(KEY)!).totalHasanat).toBe(100)
     act(() => result.current.toggleTask('task-1'))
     expect(result.current.state.totalHasanat).toBe(0)
@@ -164,14 +167,36 @@ describe('history and rollover', () => {
     expect(result.current.state.todayDate).toBe('2026-06-03')
     unmount()
   })
-  it('validates and restores backups with defaults and legacy fields', () => {
+  it('validates and restores backups with defaults, legacy fields, safe links, and bounded rollover', () => {
     seed()
     const { result } = renderHook(() => useMaamulat())
     expect(() => result.current.restoreBackup(state({ tasks: [] }))).toThrow('Missing tasks')
-    act(() => result.current.restoreBackup({ ...state({ todayDate: today, categories: [] }),
-      goalDay: undefined, chillaDay: 6 } as unknown as ReturnType<typeof state>))
+    act(() => result.current.restoreBackup({
+      ...state({
+        todayDate: today,
+        categories: [],
+        tasks: [task({ linkUrl: 'javascript:alert(1)' }), task({ id: 'safe', linkUrl: 'https://example.com' })],
+      }),
+      goalDay: undefined,
+      chillaDay: 6,
+    } as unknown as ReturnType<typeof state>))
     expect(result.current.state.goalDay).toBe(6)
     expect(result.current.state.categories.length).toBeGreaterThan(0)
+    expect(result.current.state.tasks[0].linkUrl).toBeUndefined()
+    expect(result.current.state.tasks[1].linkUrl).toBe('https://example.com')
+
+    // Very old backup caps backfilled history cleanly at 90 days
+    act(() => result.current.restoreBackup(state({ todayDate: '2024-01-01', tasks: [task({ completed: true })] })))
+    expect(result.current.state.todayDate).toBe(today)
+    expect(result.current.state.history).toHaveLength(90)
+  })
+  it('does not wipe today tasks on a backward clock or timezone jump', () => {
+    seed({ todayDate: '2026-06-03', goalDay: 5, tasks: [task({ completed: true })] })
+    const { result } = renderHook(() => useMaamulat())
+    expect(result.current.state.todayDate).toBe('2026-06-03')
+    expect(result.current.state.goalDay).toBe(5)
+    expect(result.current.state.tasks[0].completed).toBe(true)
+    expect(result.current.state.history).toEqual([])
   })
 })
 

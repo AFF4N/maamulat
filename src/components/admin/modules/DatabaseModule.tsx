@@ -65,7 +65,7 @@ export const DatabaseModule: React.FC<DatabaseModuleProps> = ({
               {adminData?.subscriberCount ?? 0} Active Devices
             </div>
             <p className="text-[11px] text-ink-500 dark:text-ink-400">
-              Redis Key: <code className="font-mono">maamulat_push_subscriptions</code>
+              Redis Key: <code className="font-mono">maamulat_push_subscriptions_v2</code>
             </p>
           </div>
         </div>

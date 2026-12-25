@@ -46,10 +46,4 @@ export interface AdminState {
     prunedCount: number;
     failedCount: number;
   } | null;
-  scheduleConfig: {
-    timePkt: string;
-    cronExpression: string;
-    enabled: boolean;
-    description?: string;
-  };
 }

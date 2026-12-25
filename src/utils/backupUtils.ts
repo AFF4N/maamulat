@@ -89,6 +89,19 @@ export async function exportBackupJSON(state: MaamulatState): Promise<ExportResu
 }
 
 /**
+ * Allows only http/https external links so imported backups cannot inject javascript: URIs.
+ */
+export function isSafeHttpUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Validates whether the given text is a valid Maamulat backup structure.
  */
 export function validateBackupJSON(rawText: string): { valid: boolean; state?: MaamulatState; error?: string } {

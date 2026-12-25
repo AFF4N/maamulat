@@ -5,7 +5,6 @@ import { MaamulatTaskRow } from '../../src/components/MaamulatTaskRow'
 import { MaamulatCategoryCard } from '../../src/components/MaamulatCategoryCard'
 import { DailyProgressBar } from '../../src/components/DailyProgressBar'
 import { TakbeerOolaStepper } from '../../src/components/TakbeerOolaStepper'
-import { PastDayAlertBanner } from '../../src/components/PastDayAlertBanner'
 import { DailyHistoryTimeline } from '../../src/components/DailyHistoryTimeline'
 import { StreakAndHasanat } from '../../src/components/StreakAndHasanat'
 import { SleepWakeCard } from '../../src/components/SleepWakeCard'
@@ -60,12 +59,15 @@ describe('daily task controls', () => {
     expect(screen.getByText("Monday's Progress")).toBeInTheDocument()
     expect(screen.getByText(/60%/)).toBeInTheDocument()
   })
-  it('returns to today from the past day banner', async () => {
-    const back = vi.fn()
-    render(<PastDayAlertBanner dateLabel="Monday" isYesterday onReturnToToday={back} />)
-    expect(screen.getByText(/Yesterday/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Return to Today' }))
-    expect(back).toHaveBeenCalledOnce()
+  it('blocks unsafe javascript: linkUrl values while rendering valid https links', () => {
+    const { rerender } = render(
+      <MaamulatTaskRow task={task({ linkUrl: 'javascript:alert(1)', linkLabel: 'Evil' })} onToggle={vi.fn()} showPop={false} />
+    )
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    rerender(
+      <MaamulatTaskRow task={task({ linkUrl: 'https://example.com/dua.pdf', linkLabel: 'PDF' })} onToggle={vi.fn()} showPop={false} />
+    )
+    expect(screen.getByRole('link', { name: 'PDF' })).toHaveAttribute('href', 'https://example.com/dua.pdf')
   })
 })
 

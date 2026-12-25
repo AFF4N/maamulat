@@ -13,7 +13,7 @@ function worker() {
     registration: { showNotification: vi.fn().mockResolvedValue(undefined) } }
   const clients = { matchAll: vi.fn().mockResolvedValue([]), openWindow: vi.fn().mockResolvedValue(undefined) }
   const fetch = vi.fn()
-  runInNewContext(source, { self, caches, clients, fetch, Date, Promise })
+  runInNewContext(source, { self, caches, clients, fetch, Date, Promise, Response })
   function emit(name: string, data: object = {}) {
     let promise: Promise<unknown> | undefined
     listeners.get(name)!({ ...data, waitUntil: (p: Promise<unknown>) => { promise = p },
@@ -42,11 +42,14 @@ describe('service worker', () => {
     expect(await w.emit('fetch', { request: { method: 'GET', url: 'https://app.example/', mode: 'navigate' } })).toBe('shell')
     expect(w.caches.match).toHaveBeenCalledWith('/index.html')
   })
-  it('serves cached assets and ignores non-GET and /api requests', async () => {
+  it('serves cached assets, returns 503 for uncached offline assets, and ignores non-GET and /api requests', async () => {
     const w = worker()
-    w.caches.match.mockResolvedValue('cached')
+    w.caches.match.mockResolvedValueOnce('cached').mockResolvedValueOnce(undefined)
     w.fetch.mockRejectedValue(new Error('offline'))
     expect(await w.emit('fetch', { request: { method: 'GET', url: 'https://app.example/a.js', mode: 'cors' } })).toBe('cached')
+    const offlineRes = (await w.emit('fetch', { request: { method: 'GET', url: 'https://app.example/missing.js', mode: 'cors' } })) as Response
+    expect(offlineRes).toBeInstanceOf(Response)
+    expect(offlineRes.status).toBe(503)
     expect(w.emit('fetch', { request: { method: 'POST', url: 'https://app.example/api' } })).toBeUndefined()
     expect(w.emit('fetch', { request: { method: 'GET', url: 'https://app.example/api/admin?pin=1234', mode: 'cors' } })).toBeUndefined()
   })

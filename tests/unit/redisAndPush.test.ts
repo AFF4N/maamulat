@@ -17,6 +17,9 @@ beforeEach(() => {
     let result: unknown = null
     if (op === 'GET') result = store.get(key) ?? null
     if (op === 'SET') { store.set(key, value); result = 'OK' }
+    if (op === 'HVALS') result = []
+    if (op === 'HSET') result = 1
+    if (op === 'HDEL') result = 1
     if (op === 'SMEMBERS') result = []
     if (op === 'SREM') result = 1
     return { ok: true, json: async () => ({ result }) }
@@ -83,25 +86,31 @@ describe('Redis persistence', () => {
     expect(redis.normalizeScheduleTimePkt('99:00')).toBe('21:00')
     expect(redis.normalizeScheduleDays([5, 1, 5, 9, -1])).toEqual([1, 5])
   })
-  it('adds, edits, selects and deletes reminders', async () => {
+  it('merges Hash and legacy Set subscriptions with Hash taking precedence', async () => {
+    const legacy = JSON.stringify({ endpoint: 'https://push.example/a', timezone: 'Asia/Karachi' })
+    const fresh = JSON.stringify({ endpoint: 'https://push.example/a', timezone: 'Asia/Kuala_Lumpur' })
+    const legacyOnly = JSON.stringify({ endpoint: 'https://push.example/b', timezone: 'UTC' })
+    fetchMock.mockImplementationOnce(async () => ({ ok: true, json: async () => ({ result: [fresh] }) }))
+      .mockImplementationOnce(async () => ({ ok: true, json: async () => ({ result: [legacy, legacyOnly] }) }))
+
+    const subs = await redis.getSubscriptions()
+    expect(subs).toEqual([fresh, legacyOnly])
+  })
+  it('adds, edits and deletes reminders', async () => {
     await redis.saveStoredReminders([{ id: 'a', title: 'A', body: 'B', url: '/' }])
     vi.spyOn(Date, 'now').mockReturnValue(123)
     expect(await redis.addStoredReminder({ title: ' C ', body: ' D ' })).toHaveLength(2)
     const updated = await redis.updateStoredReminder({ id: 'rem_123', title: ' Edited ' })
     expect(updated[1].title).toBe('Edited')
-    const selected = await redis.setDefaultReminder('rem_123')
-    expect(selected.map(r => r.isDefault)).toEqual([false, true])
     const remaining = await redis.deleteStoredReminder('a')
     expect(remaining).toHaveLength(1)
     await expect(redis.updateStoredReminder({ id: 'missing', title: 'X' })).rejects.toMatchObject({ status: 404 })
-    await expect(redis.setDefaultReminder('missing')).rejects.toMatchObject({ status: 404 })
     await expect(redis.deleteStoredReminder(0)).rejects.toMatchObject({ status: 400 })
     await redis.saveStoredReminders([
       { id: 'a', title: 'A', body: 'B', url: '/' },
       { id: 'b', title: 'C', body: 'D', url: '/' },
     ])
     await expect(redis.deleteStoredReminder('missing')).rejects.toMatchObject({ status: 404 })
-    expect(await redis.resetStoredReminders()).toHaveLength(DAILY_REMINDERS.length)
   })
   it('recovers from malformed stored reminders', async () => {
     store.set('maamulat_custom_reminders', '{')
@@ -129,6 +138,9 @@ describe('web push dispatch', () => {
     const result = await dispatchWebPush(['{"endpoint":"a"}', '{"endpoint":"b"}', '{"endpoint":"c"}', '{'],
       { title: 'Title', body: 'Body' })
     expect(result).toEqual({ sentCount: 1, prunedCount: 1, failedCount: 2 })
+    expect(fetchMock).toHaveBeenCalledWith('https://redis.example', expect.objectContaining({
+      body: JSON.stringify(['HDEL', 'maamulat_push_subscriptions_v2', 'b']),
+    }))
     expect(fetchMock).toHaveBeenCalledWith('https://redis.example', expect.objectContaining({
       body: JSON.stringify(['SREM', 'maamulat_push_subscriptions', '{"endpoint":"b"}']),
     }))

@@ -17,19 +17,11 @@ import {
 interface MurrabiAccountabilityProps {
   state: MaamulatState;
   onUpdateMurrabiContact: (contact: string) => void;
-  currentStreak?: number;
-  isViewingPastDay?: boolean;
-  activeDateLabel?: string;
-  onSelectYesterday?: () => void;
 }
 
 export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
   state,
   onUpdateMurrabiContact,
-  currentStreak: _currentStreak,
-  isViewingPastDay: _isViewingPastDay,
-  activeDateLabel: _activeDateLabel,
-  onSelectYesterday: _onSelectYesterday,
 }) => {
   const [showWhyModal, setShowWhyModal] = useState(false);
   const { shouldRender: shouldRenderWhyModal, isClosing: isClosingWhyModal } = useModalTransition(showWhyModal);

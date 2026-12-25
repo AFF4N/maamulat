@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BellRing, CheckCircle2, X } from 'lucide-react';
 import type { useMaamulat } from '../hooks/useMaamulat';
 import { useRouter } from './useRouter';
@@ -10,10 +10,15 @@ import { MaamulatCategoryCard } from '../components/MaamulatCategoryCard';
 import { SleepWakeCard } from '../components/SleepWakeCard';
 import { MurrabiAccountability } from '../components/MurrabiAccountability';
 import { PrivacyFooter } from '../components/PrivacyFooter';
-import { TaskCustomizerScreen } from '../components/TaskCustomizerScreen';
-import { AdminDashboard } from '../components/admin/AdminDashboard';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { formatShortDate } from '../utils/dateUtils';
+
+const TaskCustomizerScreen = lazy(() =>
+  import('../components/TaskCustomizerScreen').then((m) => ({ default: m.TaskCustomizerScreen }))
+);
+const AdminDashboard = lazy(() =>
+  import('../components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
 
 interface AppRouterProps {
   maamulat: ReturnType<typeof useMaamulat>;
@@ -32,7 +37,6 @@ export const AppRouter: React.FC<AppRouterProps> = ({
     selectedDate,
     setSelectedDate,
     isViewingPastDay,
-    activeUrduDate,
     activeGoalDay,
     activeGoalMaxDays,
     activeTasks,
@@ -83,17 +87,19 @@ export const AppRouter: React.FC<AppRouterProps> = ({
   if (currentRoute === '/customize') {
     return (
       <div key="route-customize" className="animate-screen-enter">
-        <TaskCustomizerScreen
-          initialCategories={state.categories}
-          initialTasks={state.tasks}
-          onSave={(newCategories, newTasks) => {
-            updateCategoriesAndTasks(newCategories, newTasks);
-          }}
-          onResetToDefault={() => {
-            resetCategoriesAndTasksToDefault();
-          }}
-          onBackToHome={() => navigateTo('/')}
-        />
+        <Suspense fallback={null}>
+          <TaskCustomizerScreen
+            initialCategories={state.categories}
+            initialTasks={state.tasks}
+            onSave={(newCategories, newTasks) => {
+              updateCategoriesAndTasks(newCategories, newTasks);
+            }}
+            onResetToDefault={() => {
+              resetCategoriesAndTasksToDefault();
+            }}
+            onBackToHome={() => navigateTo('/')}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -102,10 +108,12 @@ export const AppRouter: React.FC<AppRouterProps> = ({
   if (currentRoute === '/admin') {
     return (
       <div key="route-admin" className="animate-screen-enter">
-        <AdminDashboard
-          onBack={() => navigateTo('/')}
-          isDark={isDark}
-        />
+        <Suspense fallback={null}>
+          <AdminDashboard
+            onBack={() => navigateTo('/')}
+            isDark={isDark}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -287,12 +295,8 @@ export const AppRouter: React.FC<AppRouterProps> = ({
         <DailyHistoryTimeline
           history={state.history}
           todayDate={state.todayDate}
-          completedTodayCount={
-            selectedDate === state.todayDate
-              ? completedTasksCount
-              : state.tasks.filter((t) => !t.hidden && t.completed).length
-          }
-          totalTodayCount={totalTasksCount}
+          completedTodayCount={streakDetails.todayCompletedCount}
+          totalTodayCount={streakDetails.todayTotalCount}
           isTodayQualified={streakDetails.isTodayQualified}
           selectedDate={selectedDate}
           onSelectDate={setSelectedDate}
@@ -334,10 +338,6 @@ export const AppRouter: React.FC<AppRouterProps> = ({
         <MurrabiAccountability
           state={activeState}
           onUpdateMurrabiContact={setMurrabiContact}
-          currentStreak={state.streak.current}
-          isViewingPastDay={isViewingPastDay}
-          activeDateLabel={selectedDate === yesterdayDate ? 'Yesterday (کل)' : friendlyDateLabel || activeUrduDate}
-          onSelectYesterday={yesterdayDate ? () => setSelectedDate(yesterdayDate) : undefined}
         />
 
         {/* 8. Sincere Privacy Statement & Local Tools */}

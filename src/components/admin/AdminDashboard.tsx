@@ -7,6 +7,7 @@ import { NotificationsModule } from './modules/NotificationsModule';
 import { DatabaseModule } from './modules/DatabaseModule';
 import { SystemModule } from './modules/SystemModule';
 import { toast } from 'sonner';
+import { Toaster } from '../ui/sonner';
 import { parseJsonResponse } from '../../utils/apiUtils';
 
 interface AdminDashboardProps {
@@ -14,7 +15,7 @@ interface AdminDashboardProps {
   isDark?: boolean;
 }
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack, isDark = false }) => {
   // Authentication State
   const [pin, setPin] = useState(() => {
     return sessionStorage.getItem('maamulat_admin_pin') || localStorage.getItem('maamulat_admin_pin') || '';
@@ -30,8 +31,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
   // Admin Data State
   const [adminData, setAdminData] = useState<AdminState | null>(null);
 
-  // Fetch admin dashboard stats
-  const fetchAdminStats = async (adminPin: string, remember: boolean = true) => {
+  // Fetch admin dashboard stats (default remember=false so refreshes never persist an unremembered PIN)
+  const fetchAdminStats = async (adminPin: string, remember: boolean = false) => {
     setLoading(true);
     setAuthError(null);
     try {
@@ -101,12 +102,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
   // 1. Unauthenticated Gate
   if (!isAuthenticated) {
     return (
-      <AdminAuthScreen
-        onBack={onBack}
-        onLogin={(enteredPin, remember) => fetchAdminStats(enteredPin, remember)}
-        loading={loading}
-        authError={authError}
-      />
+      <>
+        <AdminAuthScreen
+          onBack={onBack}
+          onLogin={(enteredPin, remember) => fetchAdminStats(enteredPin, remember)}
+          loading={loading}
+          authError={authError}
+        />
+        <Toaster isDark={isDark} />
+      </>
     );
   }
 
@@ -218,6 +222,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
           </div>
         </div>
       </main>
+      <Toaster isDark={isDark} />
     </div>
   );
 };

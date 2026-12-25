@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => cachedResponse);
+        .catch(() => cachedResponse || new Response('', { status: 503, statusText: 'Offline' }));
 
       return cachedResponse || fetchPromise;
     })

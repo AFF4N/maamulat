@@ -1,42 +1,62 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getRedisEnv, runRedisStrict } from '../src/utils/redisUtils.js';
+import {
+  getRedisEnv,
+  saveSubscription,
+  deleteSubscriptionByEndpoint
+} from '../src/utils/redisUtils.js';
 import { normalizeTimeZone } from '../src/utils/timezoneUtils.js';
 
-const SUBSCRIPTIONS_KEY = 'maamulat_push_subscriptions';
 const MAX_ENDPOINT_LENGTH = 2048;
+const MAX_KEY_LENGTH = 256;
+const BASE64URL_RE = /^[A-Za-z0-9\-_=]+$/;
+const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 
-function isValidHttpsUrl(value: unknown): value is string {
+function isValidPushEndpoint(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_ENDPOINT_LENGTH) {
     return false;
   }
   try {
-    return new URL(value).protocol === 'https:';
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:' || parsed.port !== '') return false;
+    const host = parsed.hostname.toLowerCase();
+    // Block loopback, IP literals, single-label and local/internal hosts to prevent SSRF
+    if (
+      !host.includes('.') ||
+      host.includes(':') ||
+      IPV4_RE.test(host) ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
 }
 
-async function removeMatchingEndpoint(endpoint: string, keepRecord?: string): Promise<void> {
-  const result = await runRedisStrict(['SMEMBERS', SUBSCRIPTIONS_KEY]);
-  const allSubs: string[] = Array.isArray(result) ? result : [];
+function isValidPushKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_KEY_LENGTH &&
+    BASE64URL_RE.test(value)
+  );
+}
 
-  for (const item of allSubs) {
-    if (keepRecord && item === keepRecord) continue;
-    let parsedEndpoint: string | undefined;
-    try {
-      parsedEndpoint = JSON.parse(item)?.endpoint;
-    } catch {
-      continue;
-    }
-    if (parsedEndpoint === endpoint) {
-      await runRedisStrict(['SREM', SUBSCRIPTIONS_KEY, item]);
-    }
-  }
+function isValidExpirationTime(value: unknown): value is number | null | undefined {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+  );
 }
 
 /**
  * Serverless function to manage Web Push subscriptions
- * Stored in Upstash Redis REST API (Free 10,000 commands/day)
+ * Stored in an endpoint-keyed Upstash Redis Hash (O(1) per request)
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader?.('Cache-Control', 'no-store');
@@ -47,8 +67,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const { action, subscription, endpoint, timezone } = req.body || {};
   const isUnsubscribe =
-    action === 'unsubscribe' && typeof endpoint === 'string' && endpoint.length > 0 && endpoint.length <= MAX_ENDPOINT_LENGTH;
-  const isSubscribe = action === 'subscribe' && isValidHttpsUrl(subscription?.endpoint);
+    action === 'unsubscribe' &&
+    typeof endpoint === 'string' &&
+    endpoint.length > 0 &&
+    endpoint.length <= MAX_ENDPOINT_LENGTH;
+  const isSubscribe =
+    action === 'subscribe' &&
+    isValidPushEndpoint(subscription?.endpoint) &&
+    Boolean(subscription?.keys && typeof subscription.keys === 'object') &&
+    isValidPushKey(subscription?.keys?.p256dh) &&
+    isValidPushKey(subscription?.keys?.auth) &&
+    isValidExpirationTime(subscription?.expirationTime);
 
   if (!isUnsubscribe && !isSubscribe) {
     return res.status(400).json({ success: false, error: 'Invalid request payload.' });
@@ -64,29 +93,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     if (isUnsubscribe) {
-      await removeMatchingEndpoint(endpoint);
+      await deleteSubscriptionByEndpoint(endpoint);
       return res.status(200).json({ success: true, message: 'Unsubscribed successfully.' });
     }
 
     const resolvedTimezone = normalizeTimeZone(timezone || subscription.timezone);
     const subRecord: Record<string, unknown> = {
       endpoint: subscription.endpoint,
-      timezone: resolvedTimezone
+      timezone: resolvedTimezone,
+      keys: {
+        p256dh: subscription.keys.p256dh,
+        auth: subscription.keys.auth
+      }
     };
     if (subscription.expirationTime !== undefined) {
       subRecord.expirationTime = subscription.expirationTime;
     }
-    if (subscription.keys && typeof subscription.keys === 'object') {
-      const keys: Record<string, string> = {};
-      if (typeof subscription.keys.p256dh === 'string') keys.p256dh = subscription.keys.p256dh;
-      if (typeof subscription.keys.auth === 'string') keys.auth = subscription.keys.auth;
-      subRecord.keys = keys;
-    }
 
-    const newSubString = JSON.stringify(subRecord);
-    // Add the fresh record before pruning stale entries so a mid-flight failure never drops a subscriber
-    await runRedisStrict(['SADD', SUBSCRIPTIONS_KEY, newSubString]);
-    await removeMatchingEndpoint(subscription.endpoint, newSubString);
+    await saveSubscription(subscription.endpoint, JSON.stringify(subRecord));
 
     return res.status(200).json({
       success: true,

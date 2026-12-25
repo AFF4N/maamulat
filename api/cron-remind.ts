@@ -1,4 +1,6 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { addDays } from '../src/utils/dateUtils.js';
 import {
   getRedisEnv,
   runRedis,
@@ -41,20 +43,44 @@ export function getPktDateKey(now: Date = new Date()): string {
   return getLocalClock(DEFAULT_TIMEZONE, now).dateLocal;
 }
 
+function secretsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function getDueReminderDateOffset(
+  reminder: DefaultReminder,
+  clock: Pick<LocalClock, 'dayOfWeek' | 'minutesOfDay'>,
+  windowMinutes: number = DEFAULT_SCHEDULE_WINDOW_MINUTES
+): 0 | -1 | null {
+  if (!reminder.scheduleEnabled) return null;
+  const days = normalizeScheduleDays(reminder.scheduleDays);
+  const scheduleTime = normalizeScheduleTimePkt(reminder.scheduleTimePkt);
+  const [h, m] = scheduleTime.split(':').map(Number);
+  const scheduledMinutes = h * 60 + m;
+
+  const diff = clock.minutesOfDay - scheduledMinutes;
+  if (diff >= 0 && diff < windowMinutes && days.includes(clock.dayOfWeek)) {
+    return 0;
+  }
+
+  // Handle reminders scheduled within windowMinutes of midnight (e.g. 23:58 checked at 00:01)
+  const wrappedDiff = clock.minutesOfDay + 1440 - scheduledMinutes;
+  const yesterdayDow = (clock.dayOfWeek + 6) % 7;
+  if (wrappedDiff >= 0 && wrappedDiff < windowMinutes && days.includes(yesterdayDow)) {
+    return -1;
+  }
+
+  return null;
+}
+
 export function isReminderDue(
   reminder: DefaultReminder,
   clock: Pick<LocalClock, 'dayOfWeek' | 'minutesOfDay'>,
   windowMinutes: number = DEFAULT_SCHEDULE_WINDOW_MINUTES
 ): boolean {
-  if (!reminder.scheduleEnabled) return false;
-  const days = normalizeScheduleDays(reminder.scheduleDays);
-  if (!days.includes(clock.dayOfWeek)) return false;
-
-  const scheduleTime = normalizeScheduleTimePkt(reminder.scheduleTimePkt);
-  const [h, m] = scheduleTime.split(':').map(Number);
-  const scheduledMinutes = h * 60 + m;
-  const diff = clock.minutesOfDay - scheduledMinutes;
-  return diff >= 0 && diff < windowMinutes;
+  return getDueReminderDateOffset(reminder, clock, windowMinutes) !== null;
 }
 
 export function groupSubscriptionsByTimezone(rawSubs: string[]): Map<string, string[]> {
@@ -159,13 +185,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ success: false, error: 'Method not allowed. Use GET or POST.' });
   }
 
-  // 1. Security: verify cron secret if configured
+  // 1. Security: fail closed if CRON_SECRET is missing, verify Bearer token in constant time
   const cronSecret = process.env.CRON_SECRET?.trim();
-  if (cronSecret) {
-    const authHeader = req.headers['authorization'];
-    if (authHeader !== `Bearer ${cronSecret}`) {
-      return res.status(401).json({ success: false, error: 'Unauthorized cron trigger' });
-    }
+  if (!cronSecret) {
+    return res.status(500).json({
+      success: false,
+      error: 'Security Error: CRON_SECRET is not configured. Please set CRON_SECRET in Vercel environment variables.'
+    });
+  }
+  const authHeader = typeof req.headers['authorization'] === 'string' ? req.headers['authorization'] : '';
+  if (!secretsMatch(authHeader, `Bearer ${cronSecret}`)) {
+    return res.status(401).json({ success: false, error: 'Unauthorized cron trigger' });
   }
 
   // 2. Verify VAPID server configuration
@@ -244,17 +274,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       for (const [timeZone, tzSubs] of subsByTimezone.entries()) {
         const clock = getLocalClock(timeZone, now);
-        const dueForTz = enabledReminders.filter((r) => isReminderDue(r, clock, windowMinutes));
 
-        for (const reminder of dueForTz) {
+        for (const reminder of enabledReminders) {
+          const offset = getDueReminderDateOffset(reminder, clock, windowMinutes);
+          if (offset === null) continue;
+
           dueCount++;
+          const slotDate = offset === -1 ? addDays(clock.dateLocal, -1) : clock.dateLocal;
           const slotTime = normalizeScheduleTimePkt(reminder.scheduleTimePkt);
-          const lockKey = `maamulat_cron_sent_${clock.dateLocal}_${reminder.id}_${slotTime}_${timeZone}`;
+          const lockKey = `maamulat_cron_sent_${slotDate}_${reminder.id}_${slotTime}_${timeZone}`;
           const outcome = await dispatchSingleReminderWithLock({
             reminder,
             rawSubs: tzSubs,
             lockKey,
-            dateLocal: clock.dateLocal,
+            dateLocal: slotDate,
             timeZone,
             force
           });
@@ -270,7 +303,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             id: reminder.id,
             title: reminder.title,
             timeZone,
-            dateLocal: clock.dateLocal,
+            dateLocal: slotDate,
             scheduleTime: slotTime,
             ...outcome
           });
