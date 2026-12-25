@@ -9,7 +9,7 @@ vi.mock('../../src/utils/redisUtils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/utils/redisUtils')>()
   return {
     ...actual,
-    getRedisEnv: vi.fn(), runRedis: vi.fn(), getSubscriptions: vi.fn(), getStoredReminders: vi.fn(),
+    getRedisEnv: vi.fn(), runRedis: vi.fn(), runRedisStrict: vi.fn(), getSubscriptions: vi.fn(), getStoredReminders: vi.fn(),
     saveStoredReminders: vi.fn(), updateStoredReminder: vi.fn(), setDefaultReminder: vi.fn(),
     addStoredReminder: vi.fn(), deleteStoredReminder: vi.fn(), resetStoredReminders: vi.fn(),
   }
@@ -60,11 +60,18 @@ describe('admin authorization and diagnostics', () => {
       subscribersSample: [{ platform: 'Google Chrome / Android' }, { platform: 'Web Browser' }],
       reminders: [reminder] })
   })
-  it('returns a safe diagnostic when Redis is unavailable', async () => {
+  it('returns a safe diagnostic when Redis is unconfigured and 500 on runtime Redis failure', async () => {
     vi.mocked(redis.getRedisEnv).mockReturnValue({ isConfigured: false })
     expect((await call(admin, { method: 'GET', headers: { 'x-admin-pin': '1234' } })).data)
       .toMatchObject({ subscriberCount: 0, env: { redisConfigured: false } })
     expect((await post({ action: 'save-schedule' })).code).toBe(500)
+
+    vi.mocked(redis.getRedisEnv).mockReturnValue({ isConfigured: true })
+    vi.mocked(redis.getSubscriptions).mockRejectedValueOnce(new Error('Redis SMEMBERS failed: WRONGPASS'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errRes = await call(admin, { method: 'GET', headers: { 'x-admin-pin': '1234' } })
+    expect(errRes.code).toBe(500)
+    expect(errRes.data).toMatchObject({ success: false, error: 'Redis SMEMBERS failed: WRONGPASS' })
   })
 })
 
@@ -73,7 +80,7 @@ describe('admin actions', () => {
     expect((await post({ action: 'broadcast' })).code).toBe(400)
     expect((await post({ action: 'broadcast', title: 'A', body: 'B' })).data).toMatchObject({ sentCount: 0 })
     vi.mocked(push.initVapid).mockReturnValue({ configured: false, error: 'keys missing' })
-    expect((await post({ action: 'trigger-cron' })).data).toEqual({ error: 'keys missing' })
+    expect((await post({ action: 'trigger-cron' })).data).toEqual({ success: false, error: 'keys missing' })
   })
   it('dispatches broadcasts and logs counts', async () => {
     vi.mocked(redis.getSubscriptions).mockResolvedValue(['sub'])
@@ -105,8 +112,15 @@ describe('admin actions', () => {
       { action: 'add-reminder', reminder }, { action: 'delete-reminder', index: 0 },
       { action: 'reset-reminders' }, { action: 'save-schedule', schedule: { enabled: true } },
     ]) expect((await post(body)).data).toMatchObject({ success: true })
-    vi.mocked(redis.deleteStoredReminder).mockRejectedValue(new Error('Cannot delete'))
-    expect((await post({ action: 'delete-reminder', id: 'r1' })).data).toEqual({ error: 'Cannot delete' })
+    vi.mocked(redis.deleteStoredReminder).mockRejectedValueOnce(
+      new redis.HttpError(400, 'You must keep at least one reminder')
+    )
+    expect((await post({ action: 'delete-reminder', id: 'r1' })).code).toBe(400)
+    vi.mocked(redis.addStoredReminder).mockRejectedValueOnce(new Error('Redis SET failed: WRONGPASS'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const writeErr = await post({ action: 'add-reminder', reminder })
+    expect(writeErr.code).toBe(500)
+    expect(writeErr.data).toMatchObject({ success: false, error: 'Redis SET failed: WRONGPASS' })
   })
 })
 
@@ -131,17 +145,25 @@ describe('cron endpoint', () => {
     expect(emptyRes.data).toMatchObject({ sentCount: 0 })
 
     vi.mocked(redis.getSubscriptions).mockResolvedValue(['sub'])
-    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK').mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK')
     const sentRes = await call(cron, req)
     expect(sentRes.data).toMatchObject({ success: true, sentCount: 2, reminder })
-    expect(redis.runRedis).toHaveBeenCalledWith(['SET', expect.stringMatching(/^maamulat_cron_sent_/), expect.any(String), 'EX', 86400, 'NX'])
+    expect(redis.runRedisStrict).toHaveBeenCalledWith(['SET', expect.stringMatching(/^maamulat_cron_sent_/), expect.any(String), 'EX', 86400, 'NX'])
     expect(redis.runRedis).toHaveBeenCalledWith(['SET', 'maamulat_last_cron_log', expect.any(String)])
 
     // Duplicate trigger on same PKT day is skipped cleanly with HTTP 200
-    vi.mocked(redis.runRedis).mockResolvedValueOnce(null)
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce(null)
     const skippedRes = await call(cron, req)
     expect(skippedRes.code).toBe(200)
     expect(skippedRes.data).toMatchObject({ success: true, skipped: true, sentCount: 0 })
+
+    // Redis outage during lock acquisition returns 500 instead of silently skipping
+    vi.mocked(redis.runRedisStrict).mockRejectedValueOnce(new Error('Redis SET failed: WRONGPASS'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const lockErrRes = await call(cron, req)
+    expect(lockErrRes.code).toBe(500)
+    expect(lockErrRes.data).toEqual({ success: false, error: 'Redis SET failed: WRONGPASS' })
 
     // Authenticated ?force=true bypasses daily lock for manual testing
     vi.mocked(redis.runRedis).mockResolvedValueOnce('OK')
@@ -150,18 +172,19 @@ describe('cron endpoint', () => {
     expect(forcedRes.data).toMatchObject({ success: true, sentCount: 2 })
 
     // Releases lock if every push fails so a retry can succeed
-    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK').mockResolvedValueOnce(1).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce(1).mockResolvedValueOnce('OK')
     vi.mocked(push.dispatchWebPush).mockResolvedValueOnce({ sentCount: 0, prunedCount: 0, failedCount: 1 })
     await call(cron, req)
     expect(redis.runRedis).toHaveBeenCalledWith(['DEL', expect.stringMatching(/^maamulat_cron_sent_/)])
 
     // Releases lock if dispatch throws
-    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK').mockResolvedValueOnce(1)
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce(1)
     vi.mocked(push.dispatchWebPush).mockRejectedValueOnce(new Error('offline'))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
     const errRes = await call(cron, req)
     expect(errRes.code).toBe(500)
-    expect(errRes.data).toEqual({ error: 'offline' })
+    expect(errRes.data).toEqual({ success: false, error: 'offline' })
     expect(redis.runRedis).toHaveBeenCalledWith(['DEL', expect.stringMatching(/^maamulat_cron_sent_/)])
   })
   it('supports direct reminder targeting (?id=), rotation (?mode=rotate), and multi-schedule heartbeat (?mode=schedule)', async () => {
@@ -190,13 +213,15 @@ describe('cron endpoint', () => {
     // Direct ?id= targeting
     const headers = { authorization: 'Bearer secret' }
     expect((await call(cron, { method: 'GET', headers, query: { id: 'missing' } })).code).toBe(404)
-    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK').mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK')
     const byIdRes = await call(cron, { method: 'GET', headers, query: { id: 'rem_morning' } })
     expect(byIdRes.code).toBe(200)
     expect(byIdRes.data).toMatchObject({ success: true, reminderId: 'rem_morning', sentCount: 2 })
 
     // ?mode=rotate
-    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK').mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK')
     const rotateRes = await call(cron, { method: 'GET', headers, query: { mode: 'rotate' } })
     expect(rotateRes.code).toBe(200)
     expect(rotateRes.data).toMatchObject({ success: true, sentCount: 2 })
@@ -219,7 +244,8 @@ describe('cron endpoint', () => {
     expect(getLocalClock('Asia/Kuala_Lumpur')).toMatchObject({ dateLocal: '2026-12-25', timeLocal: '21:00', dayOfWeek: 5 })
     expect(getLocalClock('Asia/Karachi')).toMatchObject({ dateLocal: '2026-12-25', timeLocal: '18:00', dayOfWeek: 5 })
     vi.mocked(push.dispatchWebPush).mockClear()
-    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK').mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK')
     const klDueRes = await call(cron, { method: 'GET', headers, query: { mode: 'schedule' } })
     expect(klDueRes.code).toBe(200)
     expect(klDueRes.data).toMatchObject({
@@ -228,14 +254,15 @@ describe('cron endpoint', () => {
     })
     expect(push.dispatchWebPush).toHaveBeenCalledTimes(1)
     expect(push.dispatchWebPush).toHaveBeenCalledWith([klSub], evening)
-    expect(redis.runRedis).toHaveBeenCalledWith([
+    expect(redis.runRedisStrict).toHaveBeenCalledWith([
       'SET', 'maamulat_cron_sent_2026-12-25_rem_evening_21:00_Asia/Kuala_Lumpur', expect.any(String), 'EX', 86400, 'NX',
     ])
 
     // At 16:00 UTC: 21:00 (9 PM) in Karachi, 00:00 (12 AM Sat) in KL -> ONLY PK (+ legacy) get the 9 PM reminder!
     vi.setSystemTime(new Date('2026-12-25T16:00:00.000Z'))
     vi.mocked(push.dispatchWebPush).mockClear()
-    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK').mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedisStrict).mockResolvedValueOnce('OK')
+    vi.mocked(redis.runRedis).mockResolvedValueOnce('OK')
     const pkDueRes = await call(cron, { method: 'GET', headers, query: { mode: 'schedule' } })
     expect(pkDueRes.code).toBe(200)
     expect(pkDueRes.data).toMatchObject({
@@ -244,7 +271,7 @@ describe('cron endpoint', () => {
     })
     expect(push.dispatchWebPush).toHaveBeenCalledTimes(1)
     expect(push.dispatchWebPush).toHaveBeenCalledWith([pkSub, legacySub], evening)
-    expect(redis.runRedis).toHaveBeenCalledWith([
+    expect(redis.runRedisStrict).toHaveBeenCalledWith([
       'SET', 'maamulat_cron_sent_2026-12-25_rem_evening_21:00_Asia/Karachi', expect.any(String), 'EX', 86400, 'NX',
     ])
 

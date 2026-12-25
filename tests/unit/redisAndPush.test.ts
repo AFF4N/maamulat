@@ -19,7 +19,7 @@ beforeEach(() => {
     if (op === 'SET') { store.set(key, value); result = 'OK' }
     if (op === 'SMEMBERS') result = []
     if (op === 'SREM') result = 1
-    return { json: async () => ({ result }) }
+    return { ok: true, json: async () => ({ result }) }
   })
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -34,14 +34,33 @@ describe('Redis persistence', () => {
     }))
     await expect(redis.runRedis(['GET', 'key'])).resolves.toBe('value')
   })
-  it('handles missing configuration and network failures', async () => {
+  it('handles missing, placeholder, and invalid configuration plus read/write failures', async () => {
     vi.stubEnv('KV_REST_API_TOKEN', '')
-    await expect(redis.getSubscriptions()).resolves.toEqual([])
+    await expect(redis.getSubscriptions()).rejects.toThrow(/not configured/i)
     expect(fetchMock).not.toHaveBeenCalled()
+
+    // Rejects Vercel [SENSITIVE] placeholders and non-URL strings
+    vi.stubEnv('KV_REST_API_URL', '[SENSITIVE]')
+    vi.stubEnv('KV_REST_API_TOKEN', '[SENSITIVE]')
+    expect(redis.getRedisEnv().isConfigured).toBe(false)
+    await expect(redis.saveStoredReminders([{ id: 'a', title: 'A', body: 'B', url: '/' }])).rejects.toThrow(/not configured/i)
+
+    vi.stubEnv('KV_REST_API_URL', 'https://redis.example')
     vi.stubEnv('KV_REST_API_TOKEN', 'token')
     fetchMock.mockRejectedValueOnce(new Error('offline'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await expect(redis.runRedis(['GET', 'x'])).resolves.toBeNull()
+
+    // Strict write fails loudly on HTTP 401 or Redis error payload
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ error: 'WRONGPASS' }) })
+    await expect(redis.saveStoredReminders([{ id: 'a', title: 'A', body: 'B', url: '/' }])).rejects.toThrow('WRONGPASS')
+
+    // Transient GET failure aborts mutation instead of overwriting custom reminders with defaults
+    store.set('maamulat_custom_reminders', JSON.stringify([{ id: 'custom', title: 'Custom', body: 'Keep me', url: '/' }]))
+    fetchMock.mockRejectedValueOnce(new Error('temporary outage'))
+    await expect(redis.addStoredReminder({ title: 'New', body: 'Body' })).rejects.toThrow('temporary outage')
+    expect(JSON.parse(store.get('maamulat_custom_reminders')!)).toHaveLength(1)
+    expect(JSON.parse(store.get('maamulat_custom_reminders')!)[0].id).toBe('custom')
   })
   it('seeds defaults and normalizes missing fields', async () => {
     const reminders = await redis.getStoredReminders()
@@ -74,7 +93,14 @@ describe('Redis persistence', () => {
     expect(selected.map(r => r.isDefault)).toEqual([false, true])
     const remaining = await redis.deleteStoredReminder('a')
     expect(remaining).toHaveLength(1)
-    await expect(redis.deleteStoredReminder(0)).rejects.toThrow('at least one')
+    await expect(redis.updateStoredReminder({ id: 'missing', title: 'X' })).rejects.toMatchObject({ status: 404 })
+    await expect(redis.setDefaultReminder('missing')).rejects.toMatchObject({ status: 404 })
+    await expect(redis.deleteStoredReminder(0)).rejects.toMatchObject({ status: 400 })
+    await redis.saveStoredReminders([
+      { id: 'a', title: 'A', body: 'B', url: '/' },
+      { id: 'b', title: 'C', body: 'D', url: '/' },
+    ])
+    await expect(redis.deleteStoredReminder('missing')).rejects.toMatchObject({ status: 404 })
     expect(await redis.resetStoredReminders()).toHaveLength(DAILY_REMINDERS.length)
   })
   it('recovers from malformed stored reminders', async () => {

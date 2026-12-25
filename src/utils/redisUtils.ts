@@ -38,10 +38,35 @@ function normalizeReminderItem(r: any, index: number, hasDefault: boolean): Defa
   };
 }
 
+export class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
 export interface RedisEnv {
   url?: string;
   token?: string;
   isConfigured: boolean;
+}
+
+function isValidRedisUrl(value?: string): boolean {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function isPlaceholderSecret(value?: string): boolean {
+  if (!value) return true;
+  const trimmed = value.trim();
+  return !trimmed || /^\[.+\]$/.test(trimmed);
 }
 
 /**
@@ -51,24 +76,29 @@ export function getRedisEnv(): RedisEnv {
   const env = (typeof globalThis !== 'undefined' && (globalThis as any).process?.env)
     ? (globalThis as any).process.env
     : {};
-  const url = env.KV_REST_API_URL;
-  const token = env.KV_REST_API_TOKEN;
+  const url = env.KV_REST_API_URL?.trim();
+  const token = env.KV_REST_API_TOKEN?.trim();
+  const isConfigured = isValidRedisUrl(url) && !isPlaceholderSecret(token);
   return {
     url,
     token,
-    isConfigured: Boolean(url && token)
+    isConfigured
   };
 }
 
 /**
- * Execute arbitrary Upstash Redis REST command via POST JSON array
+ * Execute an Upstash Redis REST command and throw on configuration, network,
+ * HTTP, or Redis-level errors. Use this for critical reads, locks, and writes.
  */
-export async function runRedis(command: (string | number)[]): Promise<any> {
+export async function runRedisStrict(command: (string | number)[]): Promise<any> {
   const { url, token, isConfigured } = getRedisEnv();
-  if (!isConfigured || !url || !token) return null;
+  if (!isConfigured || !url || !token) {
+    throw new Error('Redis is not configured.');
+  }
 
+  let res: Response;
   try {
-    const res = await fetch(url, {
+    res = await fetch(url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -76,8 +106,32 @@ export async function runRedis(command: (string | number)[]): Promise<any> {
       },
       body: JSON.stringify(command)
     });
-    const data = await res.json();
-    return data.result;
+  } catch (err: any) {
+    throw new Error(`Redis ${command[0]} failed: ${err?.message || 'Network error'}`);
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const reason = data?.error || `HTTP ${res.status}`;
+    throw new Error(`Redis ${command[0]} failed: ${reason}`);
+  }
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    throw new Error(`Redis ${command[0]} failed: ${data.error}`);
+  }
+
+  return data?.result ?? null;
+}
+
+/**
+ * Execute arbitrary Upstash Redis REST command via POST JSON array
+ * (returns null on failure for non-critical audit logs and best-effort cleanup)
+ */
+export async function runRedis(command: (string | number)[]): Promise<any> {
+  const { isConfigured } = getRedisEnv();
+  if (!isConfigured) return null;
+
+  try {
+    return await runRedisStrict(command);
   } catch (err) {
     console.error('Redis command failed:', command[0], err);
     return null;
@@ -88,7 +142,7 @@ export async function runRedis(command: (string | number)[]): Promise<any> {
  * Fetch all push subscriptions from Upstash Set
  */
 export async function getSubscriptions(): Promise<string[]> {
-  const result = await runRedis(['SMEMBERS', 'maamulat_push_subscriptions']);
+  const result = await runRedisStrict(['SMEMBERS', 'maamulat_push_subscriptions']);
   return Array.isArray(result) ? result : [];
 }
 
@@ -101,10 +155,11 @@ export async function removeSubscription(subStr: string): Promise<boolean> {
 }
 
 /**
- * Load cloud reminders from Redis, auto-seeding with DAILY_REMINDERS if empty
+ * Load cloud reminders from Redis, auto-seeding with DAILY_REMINDERS if empty.
+ * Throws on Redis errors so callers never treat an outage as an empty list.
  */
 export async function getStoredReminders(): Promise<DefaultReminder[]> {
-  const raw = await runRedis(['GET', 'maamulat_custom_reminders']);
+  const raw = await runRedisStrict(['GET', 'maamulat_custom_reminders']);
   let list: any[] = [];
   if (raw) {
     try {
@@ -115,10 +170,10 @@ export async function getStoredReminders(): Promise<DefaultReminder[]> {
     } catch {}
   }
 
-  // Auto-seed into Redis if not yet stored
+  // Auto-seed into Redis only if key is genuinely missing or invalid
   if (list.length === 0) {
     list = DAILY_REMINDERS;
-    await runRedis(['SET', 'maamulat_custom_reminders', JSON.stringify(list)]);
+    await runRedisStrict(['SET', 'maamulat_custom_reminders', JSON.stringify(list)]);
   }
 
   const hasDefault = list.some((r: any) => r.isDefault);
@@ -132,7 +187,14 @@ export async function saveStoredReminders(reminders: DefaultReminder[]): Promise
   const hasDefault = reminders.some((r) => r.isDefault);
   const normalized = reminders.map((r, i) => normalizeReminderItem(r, i, hasDefault));
 
-  await runRedis(['SET', 'maamulat_custom_reminders', JSON.stringify(normalized)]);
+  const result = await runRedisStrict([
+    'SET',
+    'maamulat_custom_reminders',
+    JSON.stringify(normalized)
+  ]);
+  if (result !== 'OK') {
+    throw new Error('Redis failed to persist reminders.');
+  }
   return normalized;
 }
 
@@ -157,10 +219,12 @@ export async function updateStoredReminder(
   const targetId = updateData.id;
   const targetIdx = index !== undefined ? Number(index) : -1;
 
-  return mutateStoredReminders((list) =>
-    list.map((item, i) => {
-      const match = targetId ? item.id === targetId : i === targetIdx;
-      if (!match) return item;
+  return mutateStoredReminders((list) => {
+    let matched = false;
+    const updated = list.map((item, i) => {
+      const isMatch = targetId ? item.id === targetId : i === targetIdx;
+      if (!isMatch) return item;
+      matched = true;
       return {
         ...item,
         title: updateData.title !== undefined ? String(updateData.title).trim() : item.title,
@@ -180,8 +244,12 @@ export async function updateStoredReminder(
             ? normalizeScheduleDays(updateData.scheduleDays)
             : item.scheduleDays
       };
-    })
-  );
+    });
+    if (!matched) {
+      throw new HttpError(404, 'Reminder not found.');
+    }
+    return updated;
+  });
 }
 
 /**
@@ -189,12 +257,21 @@ export async function updateStoredReminder(
  */
 export async function setDefaultReminder(idOrIndex: string | number): Promise<DefaultReminder[]> {
   const isId = typeof idOrIndex === 'string';
-  return mutateStoredReminders((list) =>
-    list.map((item, i) => ({
-      ...item,
-      isDefault: isId ? item.id === idOrIndex : i === idOrIndex
-    }))
-  );
+  return mutateStoredReminders((list) => {
+    let matched = false;
+    const updated = list.map((item, i) => {
+      const isMatch = isId ? item.id === idOrIndex : i === idOrIndex;
+      if (isMatch) matched = true;
+      return {
+        ...item,
+        isDefault: isMatch
+      };
+    });
+    if (!matched) {
+      throw new HttpError(404, 'Reminder not found.');
+    }
+    return updated;
+  });
 }
 
 /**
@@ -230,10 +307,14 @@ export async function addStoredReminder(reminder: {
 export async function deleteStoredReminder(idOrIndex: string | number): Promise<DefaultReminder[]> {
   return mutateStoredReminders((list) => {
     if (list.length <= 1) {
-      throw new Error('You must keep at least one reminder in the cloud database.');
+      throw new HttpError(400, 'You must keep at least one reminder in the cloud database.');
     }
     const isId = typeof idOrIndex === 'string';
-    return list.filter((item, i) => (isId ? item.id !== idOrIndex : i !== idOrIndex));
+    const next = list.filter((item, i) => (isId ? item.id !== idOrIndex : i !== idOrIndex));
+    if (next.length === list.length) {
+      throw new HttpError(404, 'Reminder not found.');
+    }
+    return next;
   });
 }
 

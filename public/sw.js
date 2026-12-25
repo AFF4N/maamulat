@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maamulat-cache-v1';
+const CACHE_NAME = 'maamulat-cache-v2';
 
 const STATIC_ASSETS = [
   '/',
@@ -31,8 +31,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
 
-  // Ignore non-GET or chrome-extension requests
-  if (request.method !== 'GET' || !request.url.startsWith('http')) {
+  // Ignore non-GET, non-HTTP, or dynamic API requests (never cache /api/* responses)
+  if (
+    request.method !== 'GET' ||
+    !request.url.startsWith('http') ||
+    /^https?:\/\/[^/]+\/api(\/|\?|$)/.test(request.url)
+  ) {
     return;
   }
 

@@ -56,10 +56,12 @@ describe('customization', () => {
 })
 
 describe('admin UI', () => {
-  it('rejects invalid login, then authenticates and stores the PIN', async () => {
+  it('rejects invalid login, authenticates via header only, and stays logged in on transient refresh 500', async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: false, text: async () => '{"error":"Invalid PIN"}' })
-      .mockResolvedValueOnce({ ok: true, text: async () => JSON.stringify(adminData) })
+      .mockResolvedValueOnce({ ok: false, status: 401, text: async () => '{"error":"Invalid PIN"}' })
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify(adminData) })
+      .mockResolvedValueOnce({ ok: false, status: 500, text: async () => '{"error":"Redis down"}' })
+      .mockResolvedValueOnce({ ok: false, status: 401, text: async () => '{"error":"Unauthorized"}' })
     vi.stubGlobal('fetch', fetchMock)
     render(<AdminDashboard onBack={vi.fn()} />)
     const input = screen.getByPlaceholderText('Enter your PIN')
@@ -69,7 +71,18 @@ describe('admin UI', () => {
     expect(await screen.findByText('Invalid PIN')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Unlock Dashboard/ }))
     await waitFor(() => expect(localStorage.getItem('maamulat_admin_pin')).toBe('1234'))
-    expect(fetchMock).toHaveBeenCalledWith('/api/admin?pin=1234', { headers: { 'x-admin-pin': '1234' } })
+    expect(fetchMock).toHaveBeenCalledWith('/api/admin', { headers: { 'x-admin-pin': '1234' }, cache: 'no-store' })
+
+    // A transient 500 during refresh should NOT kick the user back to the login screen
+    await userEvent.click(screen.getByTitle('Refresh module stats'))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    expect(screen.queryByPlaceholderText('Enter your PIN')).not.toBeInTheDocument()
+
+    // A 401 on refresh logs out and clears cached PINs
+    await userEvent.click(screen.getByTitle('Refresh module stats'))
+    expect(await screen.findByPlaceholderText('Enter your PIN')).toBeInTheDocument()
+    expect(localStorage.getItem('maamulat_admin_pin')).toBeNull()
+    expect(sessionStorage.getItem('maamulat_admin_pin')).toBeNull()
   })
   it('renders storage and security diagnostics', () => {
     const { rerender } = render(<DatabaseModule adminData={adminData} onRefresh={vi.fn()} loading={false} />)

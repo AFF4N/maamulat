@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   getRedisEnv,
   runRedis,
+  runRedisStrict,
   getSubscriptions,
   getStoredReminders,
   normalizeScheduleDays,
@@ -100,7 +101,7 @@ async function dispatchSingleReminderWithLock(params: {
   let lockAcquired = false;
 
   if (!force) {
-    const lockResult = await runRedis([
+    const lockResult = await runRedisStrict([
       'SET',
       lockKey,
       new Date().toISOString(),
@@ -155,7 +156,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader?.('Cache-Control', 'no-store');
 
   if (req.method && req.method !== 'GET' && req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed. Use GET or POST.' });
+    return res.status(405).json({ success: false, error: 'Method not allowed. Use GET or POST.' });
   }
 
   // 1. Security: verify cron secret if configured
@@ -163,19 +164,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (cronSecret) {
     const authHeader = req.headers['authorization'];
     if (authHeader !== `Bearer ${cronSecret}`) {
-      return res.status(401).json({ error: 'Unauthorized cron trigger' });
+      return res.status(401).json({ success: false, error: 'Unauthorized cron trigger' });
     }
   }
 
   // 2. Verify VAPID server configuration
   const vapid = initVapid();
   if (!vapid.configured) {
-    return res.status(500).json({ error: vapid.error });
+    return res.status(500).json({ success: false, error: vapid.error });
   }
 
   const { isConfigured: redisConfigured } = getRedisEnv();
   if (!redisConfigured) {
     return res.status(500).json({
+      success: false,
       error: 'Missing Redis configuration. Set KV_REST_API_URL and KV_REST_API_TOKEN in Vercel.'
     });
   }
@@ -302,13 +304,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const activeReminders = await getStoredReminders();
+    if (activeReminders.length === 0) {
+      return res.status(500).json({ success: false, error: 'No reminders configured.' });
+    }
     let reminder: DefaultReminder | undefined;
     let lockSuffix: string;
 
     if (targetId) {
       reminder = activeReminders.find((r) => r.id === targetId);
       if (!reminder) {
-        return res.status(404).json({ error: `Reminder "${targetId}" not found.` });
+        return res.status(404).json({ success: false, error: `Reminder "${targetId}" not found.` });
       }
       lockSuffix = reminder.id;
     } else if (mode === 'rotate') {
@@ -352,6 +357,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   } catch (error: any) {
     console.error('Error executing cron push:', error);
-    return res.status(500).json({ error: error.message || 'Internal server error' });
+    return res.status(500).json({ success: false, error: error?.message || 'Internal server error' });
   }
 }

@@ -1,91 +1,100 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { getRedisEnv, runRedisStrict } from '../src/utils/redisUtils.js';
 import { normalizeTimeZone } from '../src/utils/timezoneUtils.js';
+
+const SUBSCRIPTIONS_KEY = 'maamulat_push_subscriptions';
+const MAX_ENDPOINT_LENGTH = 2048;
+
+function isValidHttpsUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_ENDPOINT_LENGTH) {
+    return false;
+  }
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+async function removeMatchingEndpoint(endpoint: string, keepRecord?: string): Promise<void> {
+  const result = await runRedisStrict(['SMEMBERS', SUBSCRIPTIONS_KEY]);
+  const allSubs: string[] = Array.isArray(result) ? result : [];
+
+  for (const item of allSubs) {
+    if (keepRecord && item === keepRecord) continue;
+    let parsedEndpoint: string | undefined;
+    try {
+      parsedEndpoint = JSON.parse(item)?.endpoint;
+    } catch {
+      continue;
+    }
+    if (parsedEndpoint === endpoint) {
+      await runRedisStrict(['SREM', SUBSCRIPTIONS_KEY, item]);
+    }
+  }
+}
 
 /**
  * Serverless function to manage Web Push subscriptions
  * Stored in Upstash Redis REST API (Free 10,000 commands/day)
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader?.('Cache-Control', 'no-store');
+
   if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed. Use POST.' });
+    return res.status(405).json({ success: false, error: 'Method not allowed. Use POST.' });
+  }
+
+  const { action, subscription, endpoint, timezone } = req.body || {};
+  const isUnsubscribe =
+    action === 'unsubscribe' && typeof endpoint === 'string' && endpoint.length > 0 && endpoint.length <= MAX_ENDPOINT_LENGTH;
+  const isSubscribe = action === 'subscribe' && isValidHttpsUrl(subscription?.endpoint);
+
+  if (!isUnsubscribe && !isSubscribe) {
+    return res.status(400).json({ success: false, error: 'Invalid request payload.' });
+  }
+
+  const { isConfigured } = getRedisEnv();
+  if (!isConfigured) {
+    return res.status(200).json({
+      success: true,
+      notice: 'Subscription acknowledged. To persist across all cron runs, connect Upstash Redis in your Vercel project settings.'
+    });
   }
 
   try {
-    const { action, subscription, endpoint, timezone } = req.body || {};
-
-    const redisUrl = process.env.KV_REST_API_URL;
-    const redisToken = process.env.KV_REST_API_TOKEN;
-
-    if (!redisUrl || !redisToken) {
-      // Diagnostic message when env vars are pending in Vercel Dashboard
-      return res.status(200).json({
-        success: true,
-        notice: 'Subscription acknowledged. To persist across all cron runs, connect Upstash Redis in your Vercel project settings.'
-      });
-    }
-
-    if (action === 'unsubscribe' && endpoint) {
-      // Fetch all to find the matching endpoint and remove
-      const listRes = await fetch(`${redisUrl}/smembers/maamulat_push_subscriptions`, {
-        headers: { Authorization: `Bearer ${redisToken}` }
-      });
-      const data = await listRes.json();
-      const allSubs: string[] = data.result || [];
-
-      for (const item of allSubs) {
-        try {
-          const parsed = JSON.parse(item);
-          if (parsed.endpoint === endpoint) {
-            await fetch(`${redisUrl}/srem/maamulat_push_subscriptions/${encodeURIComponent(item)}`, {
-              headers: { Authorization: `Bearer ${redisToken}` }
-            });
-          }
-        } catch {}
-      }
-
+    if (isUnsubscribe) {
+      await removeMatchingEndpoint(endpoint);
       return res.status(200).json({ success: true, message: 'Unsubscribed successfully.' });
     }
 
-    if (action === 'subscribe' && subscription?.endpoint) {
-      // Remove any prior entry matching the exact endpoint to keep the set clean
-      try {
-        const listRes = await fetch(`${redisUrl}/smembers/maamulat_push_subscriptions`, {
-          headers: { Authorization: `Bearer ${redisToken}` }
-        });
-        const data = await listRes.json();
-        const allSubs: string[] = data.result || [];
-        for (const item of allSubs) {
-          try {
-            const parsed = JSON.parse(item);
-            if (parsed.endpoint === subscription.endpoint) {
-              await fetch(`${redisUrl}/srem/maamulat_push_subscriptions/${encodeURIComponent(item)}`, {
-                headers: { Authorization: `Bearer ${redisToken}` }
-              });
-            }
-          } catch {}
-        }
-      } catch {}
-
-      const resolvedTimezone = normalizeTimeZone(timezone || subscription.timezone);
-      const subRecord = {
-        ...subscription,
-        timezone: resolvedTimezone
-      };
-      const subString = JSON.stringify(subRecord);
-      await fetch(`${redisUrl}/sadd/maamulat_push_subscriptions/${encodeURIComponent(subString)}`, {
-        headers: { Authorization: `Bearer ${redisToken}` }
-      });
-
-      return res.status(200).json({
-        success: true,
-        timezone: resolvedTimezone,
-        message: 'Subscribed successfully.'
-      });
+    const resolvedTimezone = normalizeTimeZone(timezone || subscription.timezone);
+    const subRecord: Record<string, unknown> = {
+      endpoint: subscription.endpoint,
+      timezone: resolvedTimezone
+    };
+    if (subscription.expirationTime !== undefined) {
+      subRecord.expirationTime = subscription.expirationTime;
+    }
+    if (subscription.keys && typeof subscription.keys === 'object') {
+      const keys: Record<string, string> = {};
+      if (typeof subscription.keys.p256dh === 'string') keys.p256dh = subscription.keys.p256dh;
+      if (typeof subscription.keys.auth === 'string') keys.auth = subscription.keys.auth;
+      subRecord.keys = keys;
     }
 
-    return res.status(400).json({ error: 'Invalid request payload.' });
-  } catch (error: any) {
+    const newSubString = JSON.stringify(subRecord);
+    // Add the fresh record before pruning stale entries so a mid-flight failure never drops a subscriber
+    await runRedisStrict(['SADD', SUBSCRIPTIONS_KEY, newSubString]);
+    await removeMatchingEndpoint(subscription.endpoint, newSubString);
+
+    return res.status(200).json({
+      success: true,
+      timezone: resolvedTimezone,
+      message: 'Subscribed successfully.'
+    });
+  } catch (error) {
     console.error('Error handling subscription:', error);
-    return res.status(500).json({ error: error.message || 'Internal server error' });
+    return res.status(500).json({ success: false, error: 'Failed to update subscription.' });
   }
 }

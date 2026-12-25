@@ -9,8 +9,9 @@ import {
   BellRing,
   Clock
 } from 'lucide-react';
-import type { AdminState } from '../types';
-import { parseJsonResponse } from '../../../utils/apiUtils';
+import { toast } from 'sonner';
+import type { AdminState, ReminderItem } from '../types';
+import { adminPost } from '../../../utils/apiUtils';
 import { BroadcastTab } from './notifications/BroadcastTab';
 import { RemindersTab } from './notifications/RemindersTab';
 import { ScheduleTab } from './notifications/ScheduleTab';
@@ -19,49 +20,46 @@ interface NotificationsModuleProps {
   adminData: AdminState | null;
   pin: string;
   onRefresh: () => Promise<any> | any;
+  onRemindersUpdated?: (reminders: ReminderItem[]) => void;
 }
 
 
 export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
   adminData,
   pin,
-  onRefresh
+  onRefresh,
+  onRemindersUpdated
 }) => {
   const [activeTab, setActiveTab] = useState<'broadcast' | 'reminders' | 'schedule'>('broadcast');
 
   // Manual Trigger Cron Test
   const [isTriggeringCron, setIsTriggeringCron] = useState(false);
-  const [triggerCronResult, setTriggerCronResult] = useState<string | null>(null);
 
   const remindersList = adminData?.reminders || [];
 
   // Trigger Today's Scheduled Cron Immediately
   const handleTriggerCronNow = async () => {
     setIsTriggeringCron(true);
-    setTriggerCronResult(null);
 
     try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
-          action: 'trigger-cron',
-          pin
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed triggering scheduled reminder');
+      const { ok, data } = await adminPost(
+        pin,
+        { action: 'trigger-cron' },
+        'Failed triggering scheduled reminder'
+      );
 
-      if (res.ok) {
-        setTriggerCronResult(`✅ Cron executed! Delivered to ${data.sentCount} device(s).`);
+      if (ok) {
+        toast.success('Scheduled reminder triggered', {
+          description: `Delivered to ${data.sentCount} device(s).`
+        });
         await onRefresh();
       } else {
-        setTriggerCronResult(`❌ Error: ${data.error || 'Failed triggering cron'}`);
+        toast.error('Trigger failed', {
+          description: data.error || 'Failed triggering cron'
+        });
       }
     } catch (err: any) {
-      setTriggerCronResult(`❌ Error: ${err.message}`);
+      toast.error('Network error', { description: err.message });
     } finally {
       setIsTriggeringCron(false);
     }
@@ -150,12 +148,6 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
         </button>
       </div>
 
-      {triggerCronResult && (
-        <div className="p-3 rounded-xl bg-white dark:bg-ink-850 border border-paper-300 dark:border-ink-800 text-xs font-medium">
-          {triggerCronResult}
-        </div>
-      )}
-
       {/* Navigation Tabs */}
       <div className="flex items-center gap-1.5 border-b border-paper-300 dark:border-ink-800 pb-2">
         <button
@@ -205,6 +197,7 @@ export const NotificationsModule: React.FC<NotificationsModuleProps> = ({
           subscriberCount={adminData?.subscriberCount ?? 0}
           pin={pin}
           onRefresh={onRefresh}
+          onRemindersUpdated={onRemindersUpdated}
         />
       )}
 

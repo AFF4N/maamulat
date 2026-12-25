@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Send, RotateCw } from 'lucide-react';
+import { toast } from 'sonner';
 import type { AdminState } from '../../types';
-import { parseJsonResponse } from '../../../../utils/apiUtils';
+import { adminPost } from '../../../../utils/apiUtils';
 
 interface BroadcastTabProps {
   adminData: AdminState | null;
@@ -15,11 +16,12 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({ adminData, pin, onRe
   const [broadcastBody, setBroadcastBody] = useState('');
   const [broadcastUrl, setBroadcastUrl] = useState('/?action=missing-reports');
   const [isBroadcasting, setIsBroadcasting] = useState(false);
-  const [broadcastResult, setBroadcastResult] = useState<string | null>(null);
 
   const handleSendBroadcast = async () => {
     if (!broadcastTitle.trim() || !broadcastBody.trim()) {
-      alert('Please fill out both the title and body for the broadcast notification.');
+      toast.error('Title and body required', {
+        description: 'Please fill out both the title and body for the broadcast notification.'
+      });
       return;
     }
 
@@ -30,36 +32,32 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({ adminData, pin, onRe
     if (!ok) return;
 
     setIsBroadcasting(true);
-    setBroadcastResult(null);
 
     try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
+      const { ok: resOk, data } = await adminPost(
+        pin,
+        {
           action: 'broadcast',
-          pin,
           title: broadcastTitle,
           body: broadcastBody,
           url: broadcastUrl
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed to dispatch broadcast');
+        },
+        'Failed to dispatch broadcast'
+      );
 
-      if (res.ok) {
-        setBroadcastResult(
-          `✅ Sent to ${data.sentCount} device(s)! (${data.failedCount} failed, ${data.prunedCount} pruned)`
-        );
+      if (resOk) {
+        toast.success('Broadcast sent', {
+          description: `Delivered to ${data.sentCount} device(s).`
+        });
         setBroadcastBody('');
         onRefresh();
       } else {
-        setBroadcastResult(`❌ Error: ${data.error || 'Failed to dispatch broadcast'}`);
+        toast.error('Broadcast failed', {
+          description: data.error || 'Failed to dispatch broadcast'
+        });
       }
     } catch (err: any) {
-      setBroadcastResult(`❌ Network Error: ${err.message}`);
+      toast.error('Network error', { description: err.message });
     } finally {
       setIsBroadcasting(false);
     }
@@ -116,12 +114,6 @@ export const BroadcastTab: React.FC<BroadcastTabProps> = ({ adminData, pin, onRe
               className="w-full text-xs font-mono px-3 py-2 rounded-xl border border-paper-300 dark:border-ink-700 bg-paper-50 dark:bg-ink-800 text-ink-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sage-500"
             />
           </div>
-
-          {broadcastResult && (
-            <div className="p-3 rounded-xl bg-paper-100 dark:bg-ink-800 text-xs font-medium">
-              {broadcastResult}
-            </div>
-          )}
 
           <button
             type="button"

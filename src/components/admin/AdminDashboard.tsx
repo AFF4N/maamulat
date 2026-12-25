@@ -6,6 +6,7 @@ import { AdminSidebar } from './AdminSidebar';
 import { NotificationsModule } from './modules/NotificationsModule';
 import { DatabaseModule } from './modules/DatabaseModule';
 import { SystemModule } from './modules/SystemModule';
+import { toast } from 'sonner';
 import { parseJsonResponse } from '../../utils/apiUtils';
 
 interface AdminDashboardProps {
@@ -34,18 +35,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
     setLoading(true);
     setAuthError(null);
     try {
-      const res = await fetch(`/api/admin?pin=${encodeURIComponent(adminPin)}`, {
-        headers: { 'x-admin-pin': adminPin }
+      const res = await fetch('/api/admin', {
+        headers: { 'x-admin-pin': adminPin },
+        cache: 'no-store'
       });
       const data = await parseJsonResponse(res, 'Authentication failed. Please verify your PIN.');
 
       if (!res.ok || !data?.env) {
-        setIsAuthenticated(false);
-        setAuthError(
-          !res.ok
-            ? data.error || 'Authentication failed. Please verify your PIN.'
-            : 'Admin API backend is not running on this server. Use your Vercel deployment (or vercel dev) to sign in.'
-        );
+        const message = !res.ok
+          ? data.error || 'Authentication failed. Please verify your PIN.'
+          : 'Admin API backend is not running on this server. Use your Vercel deployment (or vercel dev) to sign in.';
+
+        if (!isAuthenticated || res.status === 401) {
+          if (res.status === 401) {
+            sessionStorage.removeItem('maamulat_admin_pin');
+            localStorage.removeItem('maamulat_admin_pin');
+            setPin('');
+          }
+          setIsAuthenticated(false);
+          setAuthError(message);
+        } else {
+          toast.error('Refresh failed', { description: message });
+        }
         return false;
       }
 
@@ -59,8 +70,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
       sessionStorage.setItem('maamulat_admin_pin', adminPin);
       return true;
     } catch (err: any) {
-      setAuthError(err?.message || 'Failed connecting to admin backend.');
-      setIsAuthenticated(false);
+      const message = err?.message || 'Failed connecting to admin backend.';
+      if (!isAuthenticated) {
+        setAuthError(message);
+        setIsAuthenticated(false);
+      } else {
+        toast.error('Refresh failed', { description: message });
+      }
       return false;
     } finally {
       setLoading(false);
@@ -182,6 +198,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
               adminData={adminData}
               pin={pin}
               onRefresh={() => fetchAdminStats(pin)}
+              onRemindersUpdated={(reminders) =>
+                setAdminData((prev) => (prev ? { ...prev, reminders } : prev))
+              }
             />
           )}
 

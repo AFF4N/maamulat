@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Clock, Copy, Check, Calendar, ArrowRight } from 'lucide-react';
+import { toast } from 'sonner';
 import type { AdminState } from '../../types';
 import { formatScheduleDays, formatTimePkt12h } from './scheduleHelpers';
 
@@ -23,10 +24,18 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ adminData, onManageRem
 
   const handleCopyHeartbeatUrl = async () => {
     try {
-      await navigator.clipboard?.writeText(heartbeatFullUrl);
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(heartbeatFullUrl);
       setCopiedUrl(true);
+      toast.success('Heartbeat URL copied', {
+        description: 'Paste this into your cron-job.org job.'
+      });
       setTimeout(() => setCopiedUrl(false), 2000);
-    } catch {}
+    } catch {
+      toast.error('Copy failed', { description: 'Could not access clipboard.' });
+    }
   };
 
   return (

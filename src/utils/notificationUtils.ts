@@ -2,6 +2,7 @@
  * Utility to manage Web Push Notifications and Service Worker subscriptions
  */
 import { getBrowserTimeZone } from './timezoneUtils';
+import { parseJsonResponse } from './apiUtils';
 
 const PUSH_TZ_STORAGE_KEY = 'maamulat_push_timezone';
 
@@ -76,21 +77,21 @@ export async function subscribeToPushNotifications(): Promise<{
 
     // Send subscription + device IANA timezone to serverless API
     const timezone = getBrowserTimeZone();
-    try {
-      await fetch('/api/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'subscribe',
-          subscription: subscription.toJSON(),
-          timezone
-        })
-      });
-      localStorage.setItem(PUSH_TZ_STORAGE_KEY, timezone);
-    } catch (e) {
-      console.warn('Failed syncing subscription to /api/subscribe:', e);
+    const res = await fetch('/api/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'subscribe',
+        subscription: subscription.toJSON(),
+        timezone
+      })
+    });
+    if (!res.ok) {
+      const data = await parseJsonResponse(res, 'Failed syncing subscription with server.');
+      return { success: false, error: data.error || 'Failed syncing subscription with server.' };
     }
 
+    localStorage.setItem(PUSH_TZ_STORAGE_KEY, timezone);
     localStorage.setItem('maamulat_push_enabled', 'true');
     return { success: true, subscription };
   } catch (err: any) {

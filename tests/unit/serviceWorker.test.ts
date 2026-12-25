@@ -6,7 +6,7 @@ const source = readFileSync('public/sw.js', 'utf8')
 function worker() {
   const listeners = new Map<string, (event: any) => void>()
   const cache = { addAll: vi.fn().mockResolvedValue(undefined), put: vi.fn().mockResolvedValue(undefined) }
-  const caches = { open: vi.fn().mockResolvedValue(cache), keys: vi.fn().mockResolvedValue(['old', 'maamulat-cache-v1']),
+  const caches = { open: vi.fn().mockResolvedValue(cache), keys: vi.fn().mockResolvedValue(['old', 'maamulat-cache-v1', 'maamulat-cache-v2']),
     delete: vi.fn().mockResolvedValue(true), match: vi.fn().mockResolvedValue(undefined) }
   const self = { origin: 'https://app.example', addEventListener: (name: string, fn: (e: any) => void) => listeners.set(name, fn),
     skipWaiting: vi.fn().mockResolvedValue(undefined), clients: { claim: vi.fn().mockResolvedValue(undefined) },
@@ -31,7 +31,8 @@ describe('service worker', () => {
     expect(w.self.skipWaiting).toHaveBeenCalledOnce()
     await w.emit('activate')
     expect(w.caches.delete).toHaveBeenCalledWith('old')
-    expect(w.caches.delete).not.toHaveBeenCalledWith('maamulat-cache-v1')
+    expect(w.caches.delete).toHaveBeenCalledWith('maamulat-cache-v1')
+    expect(w.caches.delete).not.toHaveBeenCalledWith('maamulat-cache-v2')
     expect(w.self.clients.claim).toHaveBeenCalledOnce()
   })
   it('uses the cached shell when navigation fails offline', async () => {
@@ -41,12 +42,13 @@ describe('service worker', () => {
     expect(await w.emit('fetch', { request: { method: 'GET', url: 'https://app.example/', mode: 'navigate' } })).toBe('shell')
     expect(w.caches.match).toHaveBeenCalledWith('/index.html')
   })
-  it('serves cached assets and ignores non-GET requests', async () => {
+  it('serves cached assets and ignores non-GET and /api requests', async () => {
     const w = worker()
     w.caches.match.mockResolvedValue('cached')
     w.fetch.mockRejectedValue(new Error('offline'))
     expect(await w.emit('fetch', { request: { method: 'GET', url: 'https://app.example/a.js', mode: 'cors' } })).toBe('cached')
     expect(w.emit('fetch', { request: { method: 'POST', url: 'https://app.example/api' } })).toBeUndefined()
+    expect(w.emit('fetch', { request: { method: 'GET', url: 'https://app.example/api/admin?pin=1234', mode: 'cors' } })).toBeUndefined()
   })
   it('displays push payloads and handles text payloads', async () => {
     const w = worker()

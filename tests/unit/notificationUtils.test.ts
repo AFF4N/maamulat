@@ -72,6 +72,22 @@ describe('browser notifications', () => {
     expect(localStorage.getItem('maamulat_push_enabled')).toBeNull()
     expect(localStorage.getItem('maamulat_push_timezone')).toBeNull()
   })
+  it('fails loudly when /api/subscribe returns an error', async () => {
+    const subscription = { endpoint: 'https://push.example', toJSON: () => ({ endpoint: 'https://push.example' }) }
+    const manager = serviceWorker()
+    manager.subscribe.mockResolvedValue(subscription)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      text: async () => JSON.stringify({ success: false, error: 'Failed to update subscription.' }),
+    }))
+    const utils = await load()
+    expect(await utils.subscribeToPushNotifications()).toEqual({
+      success: false,
+      error: 'Failed to update subscription.',
+    })
+    expect(localStorage.getItem('maamulat_push_enabled')).toBeNull()
+    expect(localStorage.getItem('maamulat_push_timezone')).toBeNull()
+  })
   it('handles service worker failures', async () => {
     const manager = serviceWorker()
     manager.getSubscription.mockRejectedValue(new Error('worker failed'))

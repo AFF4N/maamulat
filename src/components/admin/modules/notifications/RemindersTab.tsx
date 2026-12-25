@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Undo2,
   Plus,
   RotateCw,
   Pencil,
@@ -11,8 +10,9 @@ import {
   Clock,
   Copy
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type { ReminderItem } from '../../types';
-import { parseJsonResponse } from '../../../../utils/apiUtils';
+import { adminPost } from '../../../../utils/apiUtils';
 import {
   ALL_DAYS,
   WEEKDAY_OPTIONS,
@@ -26,6 +26,7 @@ interface RemindersTabProps {
   subscriberCount: number;
   pin: string;
   onRefresh: () => Promise<any> | any;
+  onRemindersUpdated?: (reminders: ReminderItem[]) => void;
 }
 
 
@@ -33,7 +34,8 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
   remindersList,
   subscriberCount,
   pin,
-  onRefresh
+  onRefresh,
+  onRemindersUpdated
 }) => {
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -93,20 +95,17 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
 
   const handleSaveEdit = async (item: ReminderItem, idx: number) => {
     if (!editForm.title.trim() || !editForm.body.trim()) {
-      alert('Reminder title and body cannot be empty.');
+      toast.error('Title and body required', {
+        description: 'Reminder title and body cannot be empty.'
+      });
       return;
     }
     setIsSavingEdit(true);
     try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
+      const { ok, data } = await adminPost(
+        pin,
+        {
           action: 'update-reminder',
-          pin,
           index: idx,
           reminder: {
             id: item.id,
@@ -117,52 +116,72 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             scheduleTimePkt: editForm.scheduleTimePkt,
             scheduleDays: editForm.scheduleDays
           }
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed updating reminder in cloud.');
-      if (res.ok) {
+        },
+        'Failed updating reminder in cloud.'
+      );
+      if (ok) {
+        if (Array.isArray(data.reminders)) {
+          onRemindersUpdated?.(data.reminders);
+        }
         setEditingId(null);
+        toast.success('Reminder updated', {
+          description: editForm.scheduleEnabled
+            ? `Scheduled for ${formatTimePkt12h(editForm.scheduleTimePkt)} Local • ${formatScheduleDays(editForm.scheduleDays)}`
+            : 'Saved to cloud (manual only).'
+        });
         await onRefresh();
       } else {
-        alert(data.error || 'Failed updating reminder');
+        toast.error('Update failed', { description: data.error || 'Failed updating reminder' });
       }
     } catch (e: any) {
-      alert(`Network error: ${e.message}`);
+      toast.error('Network error', { description: e.message });
     } finally {
       setIsSavingEdit(false);
     }
   };
 
   const handleToggleSchedule = async (item: ReminderItem, idx: number) => {
+    const nextEnabled = !item.scheduleEnabled;
+    const scheduleTime = item.scheduleTimePkt || '21:00';
+    const scheduleDays =
+      item.scheduleDays && item.scheduleDays.length > 0 ? item.scheduleDays : [...ALL_DAYS];
     setActionInProgressId(item.id || `idx_${idx}`);
     try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
+      const { ok, data } = await adminPost(
+        pin,
+        {
           action: 'update-reminder',
-          pin,
           index: idx,
           reminder: {
             id: item.id,
-            scheduleEnabled: !item.scheduleEnabled,
-            scheduleTimePkt: item.scheduleTimePkt || '21:00',
-            scheduleDays:
-              item.scheduleDays && item.scheduleDays.length > 0 ? item.scheduleDays : [...ALL_DAYS]
+            scheduleEnabled: nextEnabled,
+            scheduleTimePkt: scheduleTime,
+            scheduleDays
           }
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed updating schedule in cloud.');
-      if (res.ok) {
+        },
+        'Failed updating schedule in cloud.'
+      );
+      if (ok) {
+        if (Array.isArray(data.reminders)) {
+          onRemindersUpdated?.(data.reminders);
+        }
+        if (nextEnabled) {
+          toast.success('Auto-schedule enabled', {
+            description: `${formatTimePkt12h(scheduleTime)} Local • ${formatScheduleDays(scheduleDays)}`
+          });
+        } else {
+          toast.info('Auto-schedule paused', {
+            description: `"${item.title}" won't fire automatically.`
+          });
+        }
         await onRefresh();
       } else {
-        alert(data.error || 'Failed updating schedule');
+        toast.error('Schedule update failed', {
+          description: data.error || 'Failed updating schedule'
+        });
       }
     } catch (e: any) {
-      alert(`Network error: ${e.message}`);
+      toast.error('Network error', { description: e.message });
     } finally {
       setActionInProgressId(null);
     }
@@ -173,25 +192,29 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
     const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
     const url = `${origin}/api/cron-remind?id=${encodeURIComponent(item.id)}`;
     try {
-      await navigator.clipboard?.writeText(url);
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(url);
       setCopiedId(item.id);
+      toast.success('Cron URL copied', { description: 'Ready to paste into cron-job.org.' });
       setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 2000);
-    } catch {}
+    } catch {
+      toast.error('Copy failed', { description: 'Could not access clipboard.' });
+    }
   };
 
   const handleAddReminder = async () => {
     if (!newTitle.trim() || !newBody.trim()) return;
+    const wasScheduled = newScheduleEnabled;
+    const chosenTime = newScheduleTimePkt;
+    const chosenDays = [...newScheduleDays];
     setIsAddingReminder(true);
     try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
+      const { ok, data } = await adminPost(
+        pin,
+        {
           action: 'add-reminder',
-          pin,
           reminder: {
             title: newTitle.trim(),
             body: newBody.trim(),
@@ -200,22 +223,32 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
             scheduleTimePkt: newScheduleTimePkt,
             scheduleDays: newScheduleDays
           }
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed adding reminder to cloud.');
-      if (res.ok) {
+        },
+        'Failed adding reminder to cloud.'
+      );
+      if (ok) {
+        if (Array.isArray(data.reminders)) {
+          onRemindersUpdated?.(data.reminders);
+        }
         setNewTitle('');
         setNewBody('');
         setNewUrl('/?action=missing-reports');
         setNewScheduleEnabled(false);
         setNewScheduleTimePkt('21:00');
         setNewScheduleDays([...ALL_DAYS]);
+        toast.success('Reminder added', {
+          description: wasScheduled
+            ? `Scheduled for ${formatTimePkt12h(chosenTime)} Local • ${formatScheduleDays(chosenDays)}`
+            : 'Saved to cloud (manual only).'
+        });
         await onRefresh();
       } else {
-        alert(data.error || 'Failed adding reminder');
+        toast.error('Failed to add reminder', {
+          description: data.error || 'Failed adding reminder'
+        });
       }
     } catch (e: any) {
-      alert(`Network error: ${e.message}`);
+      toast.error('Network error', { description: e.message });
     } finally {
       setIsAddingReminder(false);
     }
@@ -223,7 +256,9 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
 
   const handleDeleteReminder = async (item: ReminderItem, idx: number) => {
     if (remindersList.length <= 1) {
-      alert('You must keep at least one reminder in the cloud.');
+      toast.error('Cannot delete last reminder', {
+        description: 'You must keep at least one reminder in the cloud.'
+      });
       return;
     }
     const ok = window.confirm(`Delete "${item.title}" from cloud database?`);
@@ -231,55 +266,31 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
 
     setActionInProgressId(item.id || `idx_${idx}`);
     try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
+      const { ok: resOk, data } = await adminPost(
+        pin,
+        {
           action: 'delete-reminder',
-          pin,
           id: item.id,
           index: idx
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed deleting reminder from cloud.');
-      if (res.ok) {
+        },
+        'Failed deleting reminder from cloud.'
+      );
+      if (resOk) {
+        if (Array.isArray(data.reminders)) {
+          onRemindersUpdated?.(data.reminders);
+        }
         if (editingId === item.id) setEditingId(null);
+        toast.success('Reminder deleted', {
+          description: `"${item.title}" removed from cloud.`
+        });
         await onRefresh();
       } else {
-        alert(data.error || 'Failed deleting reminder');
+        toast.error('Delete failed', { description: data.error || 'Failed deleting reminder' });
       }
     } catch (e: any) {
-      alert(`Network error: ${e.message}`);
+      toast.error('Network error', { description: e.message });
     } finally {
       setActionInProgressId(null);
-    }
-  };
-
-  const handleResetReminders = async () => {
-    const ok = window.confirm('Reset all cloud reminders back to the default curated Islamic collection?');
-    if (!ok) return;
-
-    try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({ action: 'reset-reminders', pin })
-      });
-      const data = await parseJsonResponse(res, 'Failed to reset reminders in cloud.');
-      if (res.ok) {
-        setEditingId(null);
-        await onRefresh();
-      } else {
-        alert(data.error || 'Failed resetting reminders');
-      }
-    } catch (e: any) {
-      alert(e.message);
     }
   };
 
@@ -291,29 +302,26 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
 
     setSendingReminderIdx(idx);
     try {
-      const res = await fetch('/api/admin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-pin': pin
-        },
-        body: JSON.stringify({
+      const { ok: resOk, data } = await adminPost(
+        pin,
+        {
           action: 'broadcast',
-          pin,
           title: item.title,
           body: item.body,
           url: item.url || '/?action=missing-reports'
-        })
-      });
-      const data = await parseJsonResponse(res, 'Failed to dispatch notification');
-      if (res.ok) {
-        alert(`✅ Sent! Delivered to ${data.sentCount} device(s).`);
+        },
+        'Failed to dispatch notification'
+      );
+      if (resOk) {
+        toast.success('Notification sent', {
+          description: `Delivered to ${data.sentCount} device(s).`
+        });
         await onRefresh();
       } else {
-        alert(`❌ Error: ${data.error || 'Failed sending reminder'}`);
+        toast.error('Send failed', { description: data.error || 'Failed sending reminder' });
       }
     } catch (e: any) {
-      alert(`Network error: ${e.message}`);
+      toast.error('Network error', { description: e.message });
     } finally {
       setSendingReminderIdx(null);
     }
@@ -329,18 +337,6 @@ export const RemindersTab: React.FC<RemindersTabProps> = ({
           <p className="text-xs text-ink-500 dark:text-ink-400">
             Managed directly in your cloud database (Upstash Redis). Enable any reminder&apos;s schedule to deliver it automatically.
           </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleResetReminders}
-            className="px-3 py-1.5 rounded-xl border border-paper-300 dark:border-ink-700 text-xs font-semibold text-ink-600 dark:text-ink-300 hover:bg-paper-100 dark:hover:bg-ink-800 transition-colors tap-bounce flex items-center gap-1.5"
-            title="Reset all reminders back to the curated default Hadith & Dua rotation"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-            Reset to Defaults
-          </button>
         </div>
       </div>
 

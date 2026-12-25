@@ -16,3 +16,24 @@ export async function parseJsonResponse<T = any>(
     return { error: text?.trim() || fallbackError } as T;
   }
 }
+
+/**
+ * Shared POST helper for authenticated /api/admin actions.
+ * Sends the Admin PIN exclusively via the `x-admin-pin` header.
+ */
+export async function adminPost<T = any>(
+  pin: string,
+  body: Record<string, unknown>,
+  fallbackError: string
+): Promise<{ ok: boolean; status: number; data: T }> {
+  const res = await fetch('/api/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-admin-pin': pin
+    },
+    body: JSON.stringify(body)
+  });
+  const data = await parseJsonResponse<T>(res, fallbackError);
+  return { ok: res.ok, status: res.status, data };
+}

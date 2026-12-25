@@ -274,6 +274,67 @@
   background: rgba(100, 116, 139, 0.35);
 }
 
+/* Match Sonner toasts to the app's paper/ink design system with inside top-right dismiss */
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] {
+  padding: 14px 16px;
+  align-items: flex-start;
+  gap: 10px;
+  box-shadow: 0 4px 12px rgba(28, 33, 30, 0.08);
+}
+
+[data-sonner-toaster][data-sonner-theme='dark'] [data-sonner-toast][data-styled='true'] {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-icon] {
+  margin: 2px 0 0 0;
+}
+
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-content] {
+  gap: 2px;
+  padding-right: 22px;
+}
+
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-title] {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-description] {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #75837C;
+}
+
+[data-sonner-toaster][data-sonner-theme='dark'] [data-sonner-toast][data-styled='true'] [data-description] {
+  color: #9AA8A1;
+}
+
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true'] [data-close-button] {
+  left: auto;
+  right: 10px;
+  top: 10px;
+  width: 22px;
+  height: 22px;
+  transform: none;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #9AA8A1;
+}
+
+[data-sonner-toaster][data-sonner-theme] [data-sonner-toast][data-styled='true']:hover [data-close-button]:hover {
+  background: rgba(21, 25, 23, 0.06);
+  color: #151917;
+}
+
+[data-sonner-toaster][data-sonner-theme='dark'] [data-sonner-toast][data-styled='true']:hover [data-close-button]:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #EFF3F1;
+}
+
 /* Respect user motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .animate-fadeIn,

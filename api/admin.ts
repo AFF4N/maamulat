@@ -1,7 +1,10 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
+  HttpError,
   getRedisEnv,
   runRedis,
+  runRedisStrict,
   getSubscriptions,
   getStoredReminders,
   saveStoredReminders,
@@ -16,16 +19,25 @@ import { DEFAULT_TIMEZONE, normalizeTimeZone } from '../src/utils/timezoneUtils.
 
 
 
+function pinsMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided.trim());
+  const b = Buffer.from(expected.trim());
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader?.('Cache-Control', 'no-store');
+
   // CORS & Methods
   if (req.method !== 'GET' && req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed. Use GET or POST.' });
+    return res.status(405).json({ success: false, error: 'Method not allowed. Use GET or POST.' });
   }
 
   // 1. PIN Security Validation
   const expectedPin = process.env.ADMIN_PIN;
   if (!expectedPin) {
     return res.status(500).json({
+      success: false,
       error: 'Security Error: ADMIN_PIN is not configured. Please set ADMIN_PIN in your Vercel Project Settings to enable admin access.'
     });
   }
@@ -35,8 +47,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     (req.query.pin as string) ||
     (req.body && req.body.pin);
 
-  if (!providedPin || String(providedPin).trim() !== String(expectedPin).trim()) {
+  if (!providedPin || !pinsMatch(String(providedPin), String(expectedPin))) {
     return res.status(401).json({
+      success: false,
       error: 'Unauthorized. Invalid Admin PIN.'
     });
   }
@@ -124,6 +137,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       } catch (err: any) {
         console.error('Failed reading admin state from Redis:', err);
+        return res.status(500).json({
+          success: false,
+          error: err?.message || 'Failed reading admin state from cloud database.'
+        });
       }
     }
 
@@ -152,7 +169,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!envStatus.redisConfigured) {
     return res.status(500).json({
-      error: 'Redis is not configured in Vercel environment variables (KV_REST_API_URL and KV_REST_API_TOKEN).'
+      success: false,
+      error: 'Redis is not configured. Set KV_REST_API_URL and KV_REST_API_TOKEN in Vercel.'
     });
   }
 
@@ -160,182 +178,192 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (action === 'broadcast' || action === 'trigger-cron') {
     const vapid = initVapid();
     if (!vapid.configured) {
-      return res.status(500).json({ error: vapid.error });
+      return res.status(500).json({ success: false, error: vapid.error });
     }
   }
 
-  // 1. Worldwide Instant Broadcast
-  if (action === 'broadcast') {
-    if (!title || !body) {
-      return res.status(400).json({ error: 'Title and body are required for broadcast.' });
-    }
+  try {
+    // 1. Worldwide Instant Broadcast
+    if (action === 'broadcast') {
+      if (!title || !body) {
+        return res.status(400).json({ success: false, error: 'Title and body are required for broadcast.' });
+      }
 
-    const rawSubs = await getSubscriptions();
-    if (rawSubs.length === 0) {
+      const rawSubs = await getSubscriptions();
+      if (rawSubs.length === 0) {
+        return res.status(200).json({
+          success: true,
+          sentCount: 0,
+          message: 'No subscribers registered yet.'
+        });
+      }
+
+      const { sentCount, prunedCount, failedCount } = await dispatchWebPush(rawSubs, {
+        title,
+        body,
+        url
+      });
+
+      const logData = {
+        timestamp: new Date().toISOString(),
+        title,
+        body,
+        sentCount,
+        prunedCount,
+        failedCount
+      };
+      await runRedis(['SET', 'maamulat_last_broadcast_log', JSON.stringify(logData)]);
+
       return res.status(200).json({
         success: true,
-        sentCount: 0,
-        message: 'No subscribers registered yet.'
+        message: `Broadcast delivered to ${sentCount} device(s).`,
+        sentCount,
+        prunedCount,
+        failedCount
       });
     }
 
-    const { sentCount, prunedCount, failedCount } = await dispatchWebPush(rawSubs, {
-      title,
-      body,
-      url
-    });
+    // 2. Trigger Scheduled Reminder Immediately
+    if (action === 'trigger-cron') {
+      const rawSubs = await getSubscriptions();
+      if (rawSubs.length === 0) {
+        return res.status(200).json({
+          success: true,
+          sentCount: 0,
+          message: 'No active subscribers found in database.'
+        });
+      }
 
-    const logData = {
-      timestamp: new Date().toISOString(),
-      title,
-      body,
-      sentCount,
-      prunedCount,
-      failedCount
-    };
-    await runRedis(['SET', 'maamulat_last_broadcast_log', JSON.stringify(logData)]);
+      const activeReminders = await getStoredReminders();
+      const reminderItem =
+        activeReminders.find((r) => r.scheduleEnabled) ||
+        activeReminders.find((r) => r.isDefault) ||
+        activeReminders[0];
 
-    return res.status(200).json({
-      success: true,
-      message: `Broadcast delivered to ${sentCount} device(s).`,
-      sentCount,
-      prunedCount,
-      failedCount
-    });
-  }
+      if (!reminderItem) {
+        return res.status(400).json({ success: false, error: 'No reminders available to trigger.' });
+      }
 
-  // 2. Trigger Cron Reminder Immediately
-  if (action === 'trigger-cron') {
-    const rawSubs = await getSubscriptions();
-    if (rawSubs.length === 0) {
+      const { sentCount, prunedCount, failedCount } = await dispatchWebPush(rawSubs, reminderItem);
+
+      const logData = {
+        timestamp: new Date().toISOString(),
+        reminder: reminderItem,
+        sentCount,
+        prunedCount,
+        failedCount
+      };
+      await runRedis(['SET', 'maamulat_last_cron_log', JSON.stringify(logData)]);
+
       return res.status(200).json({
         success: true,
-        sentCount: 0,
-        message: 'No active subscribers found in database.'
+        message: `Triggered scheduled reminder to ${sentCount} device(s).`,
+        reminder: reminderItem,
+        sentCount,
+        prunedCount,
+        failedCount
       });
     }
 
-    const activeReminders = await getStoredReminders();
-    const reminderItem =
-      activeReminders.find((r) => r.scheduleEnabled) ||
-      activeReminders.find((r) => r.isDefault) ||
-      activeReminders[0];
-
-    const { sentCount, prunedCount, failedCount } = await dispatchWebPush(rawSubs, reminderItem);
-
-    const logData = {
-      timestamp: new Date().toISOString(),
-      reminder: reminderItem,
-      sentCount,
-      prunedCount,
-      failedCount
-    };
-    await runRedis(['SET', 'maamulat_last_cron_log', JSON.stringify(logData)]);
-
-
-    return res.status(200).json({
-      success: true,
-      message: `Triggered scheduled reminder to ${sentCount} device(s).`,
-      reminder: reminderItem,
-      sentCount,
-      prunedCount,
-      failedCount
-    });
-  }
-
-  // 3. Save / Replace Entire Reminders List
-  if (action === 'save-reminders') {
-    if (!Array.isArray(reminders) || reminders.length === 0) {
-      return res.status(400).json({ error: 'Reminders list must be a non-empty array.' });
+    // 3. Save / Replace Entire Reminders List
+    if (action === 'save-reminders') {
+      if (!Array.isArray(reminders) || reminders.length === 0) {
+        return res.status(400).json({ success: false, error: 'Reminders list must be a non-empty array.' });
+      }
+      const updated = await saveStoredReminders(reminders);
+      return res.status(200).json({
+        success: true,
+        message: `Successfully saved ${updated.length} reminders to cloud.`,
+        reminders: updated
+      });
     }
-    const updated = await saveStoredReminders(reminders);
-    return res.status(200).json({
-      success: true,
-      message: `Successfully saved ${updated.length} reminders to cloud.`,
-      reminders: updated
-    });
-  }
 
-  // 4. Update Single Reminder In-place
-  if (action === 'update-reminder') {
-    if (!reminder || (!reminder.id && index === undefined)) {
-      return res.status(400).json({ error: 'Missing reminder data or id to update.' });
+    // 4. Update Single Reminder In-place
+    if (action === 'update-reminder') {
+      if (!reminder || (!reminder.id && index === undefined)) {
+        return res.status(400).json({ success: false, error: 'Missing reminder data or id to update.' });
+      }
+      const updated = await updateStoredReminder(reminder, index);
+      return res.status(200).json({
+        success: true,
+        message: 'Reminder updated successfully in cloud.',
+        reminders: updated
+      });
     }
-    const updated = await updateStoredReminder(reminder, index);
-    return res.status(200).json({
-      success: true,
-      message: 'Reminder updated successfully in cloud.',
-      reminders: updated
-    });
-  }
 
-  // 5. Set Reminder as Default
-  if (action === 'set-default-reminder') {
-    const target = id !== undefined ? id : index;
-    if (target === undefined) {
-      return res.status(400).json({ error: 'Target id or index required.' });
+    // 5. Set Reminder as Default
+    if (action === 'set-default-reminder') {
+      const target = id !== undefined ? id : index;
+      if (target === undefined) {
+        return res.status(400).json({ success: false, error: 'Target id or index required.' });
+      }
+      const updated = await setDefaultReminder(target);
+      return res.status(200).json({
+        success: true,
+        message: 'Default reminder updated in cloud.',
+        reminders: updated
+      });
     }
-    const updated = await setDefaultReminder(target);
-    return res.status(200).json({
-      success: true,
-      message: 'Default reminder updated in cloud.',
-      reminders: updated
-    });
-  }
 
-  // 6. Add New Reminder
-  if (action === 'add-reminder') {
-    const itemToAdd = reminder || { title, body, url };
-    if (!itemToAdd.title?.trim() || !itemToAdd.body?.trim()) {
-      return res.status(400).json({ error: 'Title and body are required.' });
+    // 6. Add New Reminder
+    if (action === 'add-reminder') {
+      const itemToAdd = reminder || { title, body, url };
+      if (!itemToAdd.title?.trim() || !itemToAdd.body?.trim()) {
+        return res.status(400).json({ success: false, error: 'Title and body are required.' });
+      }
+      const updated = await addStoredReminder(itemToAdd);
+      return res.status(200).json({
+        success: true,
+        message: 'New reminder added to cloud.',
+        reminders: updated
+      });
     }
-    const updated = await addStoredReminder(itemToAdd);
-    return res.status(200).json({
-      success: true,
-      message: 'New reminder added to cloud.',
-      reminders: updated
-    });
-  }
 
-  // 7. Delete Reminder
-  if (action === 'delete-reminder') {
-    const target = id !== undefined ? id : index;
-    if (target === undefined) {
-      return res.status(400).json({ error: 'Target id or index required.' });
-    }
-    try {
+    // 7. Delete Reminder
+    if (action === 'delete-reminder') {
+      const target = id !== undefined ? id : index;
+      if (target === undefined) {
+        return res.status(400).json({ success: false, error: 'Target id or index required.' });
+      }
       const updated = await deleteStoredReminder(target);
       return res.status(200).json({
         success: true,
         message: 'Reminder deleted from cloud.',
         reminders: updated
       });
-    } catch (err: any) {
-      return res.status(400).json({ error: err.message });
     }
-  }
 
-  // 8. Reset Reminders to Default Curated Collection
-  if (action === 'reset-reminders') {
-    const updated = await resetStoredReminders();
-    return res.status(200).json({
-      success: true,
-      message: 'Reset back to default curated Islamic reminders.',
-      reminders: updated
+    // 8. Reset Reminders to Default Curated Collection
+    if (action === 'reset-reminders') {
+      const updated = await resetStoredReminders();
+      return res.status(200).json({
+        success: true,
+        message: 'Reset back to default curated Islamic reminders.',
+        reminders: updated
+      });
+    }
+
+    // 9. Save Schedule Config
+    if (action === 'save-schedule') {
+      if (!schedule) {
+        return res.status(400).json({ success: false, error: 'Missing schedule configuration.' });
+      }
+      await runRedisStrict(['SET', 'maamulat_schedule_config', JSON.stringify(schedule)]);
+      return res.status(200).json({
+        success: true,
+        message: 'Schedule configuration saved.'
+      });
+    }
+
+    return res.status(400).json({ success: false, error: 'Invalid action provided.' });
+  } catch (err: any) {
+    const status = err instanceof HttpError ? err.status : 500;
+    if (status >= 500) {
+      console.error(`Admin action "${action}" failed:`, err);
+    }
+    return res.status(status).json({
+      success: false,
+      error: err?.message || 'Failed to persist changes to cloud database.'
     });
   }
-
-  // 9. Save Schedule Config
-  if (action === 'save-schedule') {
-    if (!schedule) {
-      return res.status(400).json({ error: 'Missing schedule configuration.' });
-    }
-    await runRedis(['SET', 'maamulat_schedule_config', JSON.stringify(schedule)]);
-    return res.status(200).json({
-      success: true,
-      message: 'Schedule configuration saved.'
-    });
-  }
-
-  return res.status(400).json({ error: 'Invalid action provided.' });
 }

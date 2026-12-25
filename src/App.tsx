@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useMaamulat } from './hooks/useMaamulat';
 import { AppRouter } from './routes';
+import { Toaster } from './components/ui/sonner';
 import { syncPushSubscriptionTimezone } from './utils/notificationUtils';
 
 export function App() {
@@ -47,11 +48,14 @@ export function App() {
   const toggleTheme = () => setIsDark((prev) => !prev);
 
   return (
-    <AppRouter
-      maamulat={maamulat}
-      isDark={isDark}
-      onToggleTheme={toggleTheme}
-    />
+    <>
+      <AppRouter
+        maamulat={maamulat}
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
+      />
+      <Toaster isDark={isDark} />
+    </>
   );
 }
 
