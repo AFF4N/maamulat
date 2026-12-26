@@ -74,8 +74,7 @@ export default {
         sans: ['var(--app-font-sans)'],
         serif: ['var(--app-font-serif)'],
         mono: ['var(--app-font-mono)'],
-        urdu: ['var(--app-font-urdu)', 'serif'],
-        arabic: ['var(--app-font-arabic)'],
+        arabic: ['var(--app-font-arabic)', 'serif'],
       },
       boxShadow: {
         'soft-sm': '0 1px 2px 0 rgba(28, 33, 30, 0.04)',

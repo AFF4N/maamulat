@@ -76,7 +76,7 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
               <HeartHandshake className="w-4 h-4 sm:w-5 sm:h-5" />
             </span>
             <h3 className="flex flex-col items-start text-base sm:text-lg font-bold text-ink-900 dark:text-white leading-tight">
-              Murrabi Report <span className="urdu-text text-sm font-normal opacity-75">(ارسال برائے مربی)</span>
+              Murrabi Report <span className="arabic-text text-sm font-normal opacity-75">(ارسال برائے مربی)</span>
             </h3>
           </div>
 
@@ -94,7 +94,7 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
         {/* Full-width descriptive text that utilizes horizontal space naturally */}
         <p className="text-xs text-ink-600 dark:text-ink-400 leading-relaxed pt-0.5">
           Share your daily sheet with your spiritual mentor or accountability partner.{' '}
-          <span className="urdu-text opacity-75">(مربی سے روزانہ شیٹ شیئر کریں)</span>
+          <span className="arabic-text opacity-75">(مربی سے روزانہ شیٹ شیئر کریں)</span>
         </p>
       </div>
 
@@ -210,7 +210,7 @@ export const MurrabiAccountability: React.FC<MurrabiAccountabilityProps> = ({
           className="w-full flex flex-col items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 text-xs font-semibold tap-bounce transition-all"
         >
           <span>Switch to Yesterday's Report ➔</span>
-          <span className='urdu-text'>(کل کی رپورٹ دیکھیں و بھیجیں) </span>
+          <span className='arabic-text'>(کل کی رپورٹ دیکھیں و بھیجیں) </span>
         </button>
       )} */}
 

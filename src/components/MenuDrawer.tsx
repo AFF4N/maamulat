@@ -261,7 +261,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
               <h2 className="text-sm font-bold text-ink-900 dark:text-white leading-tight">
                 Menu & Settings
               </h2>
-              <p className="urdu-text text-xs text-sage-700 dark:text-ink-300 text-left">
+              <p className="arabic-text text-xs text-sage-700 dark:text-ink-300 text-left">
                 ترتیبات و تخصیص
               </p>
             </div>
@@ -299,7 +299,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
                     <span className="text-xs font-bold text-ink-900 dark:text-white block truncate">
                       Customize Maamulat
                     </span>
-                    <span className="urdu-text text-[11px] text-sage-700 dark:text-ink-300 block truncate">
+                    <span className="arabic-text text-[11px] text-sage-700 dark:text-ink-300 block truncate">
                       معمولات و اسباق کی تخصیص
                     </span>
                   </div>
@@ -448,7 +448,7 @@ export const MenuDrawer: React.FC<MenuDrawerProps> = ({
                         </button>
                       )}
                     </div>
-                    <span className="urdu-text text-[11px] text-sage-700 dark:text-ink-300 block truncate">
+                    <span className="arabic-text text-[11px] text-sage-700 dark:text-ink-300 block truncate">
                       روزانہ شام کے معمولات کی یاد دہانی
                     </span>
                   </div>

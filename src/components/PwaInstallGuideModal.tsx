@@ -63,6 +63,15 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   const { shouldRender, isClosing } = useModalTransition(isOpen);
 
   if (!shouldRender) return null;
@@ -75,6 +84,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
       if (choice.outcome === 'accepted') {
         deferredInstallPrompt = null;
         setInstallPrompt(null);
+        onClose();
       }
     } catch (err) {
       console.error('Install prompt error:', err);
@@ -86,230 +96,207 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="App Installation & Offline Notifications Guide"
-      className={`fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overscroll-none ${isClosing ? 'animate-backdrop-out pointer-events-none' : 'animate-backdrop'}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className={`fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overscroll-none ${isClosing ? 'animate-backdrop-out pointer-events-none' : 'animate-backdrop'}`}
     >
-      <div className={`bg-white dark:bg-ink-800 rounded-2xl max-w-md w-full h-[85dvh] max-h-[680px] flex flex-col p-4 sm:p-5 border border-paper-300 dark:border-ink-700 shadow-xl ${isClosing ? 'animate-modal-out' : 'animate-modal-in'}`}>
-        {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-paper-200 dark:border-ink-700 pb-2.5 flex-shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-xl bg-sage-100 dark:bg-sage-950/60 text-sage-700 dark:text-sage-300 flex-shrink-0">
-              <Smartphone className="w-4 h-4" />
-            </span>
-            <div>
-              <h4 className="text-sm sm:text-base font-bold text-ink-900 dark:text-white leading-tight">
-                Install App · Offline &amp; Notifications
-              </h4>
-              <p className="urdu-text text-[11px] text-sage-700 dark:text-sage-400">
-                ایپ انسٹال کرنے اور یاد دہانی فعال کرنے کا طریقہ
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-ink-400 hover:text-ink-700 dark:hover:text-white text-sm p-1"
-            aria-label="Close modal"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Scrollable Content */}
-        <div
-          style={{ WebkitOverflowScrolling: 'touch' }}
-          className="overflow-y-auto overscroll-contain will-change-scroll flex-1 py-3 pr-1 space-y-3.5 text-xs text-ink-700 dark:text-ink-300 leading-relaxed"
+      <div className={`relative bg-paper-50 dark:bg-ink-850 rounded-3xl max-w-md w-full max-h-[86dvh] flex flex-col border border-paper-300/90 dark:border-ink-700/80 shadow-2xl overflow-hidden ${isClosing ? 'animate-modal-out' : 'animate-modal-in'}`}>
+        {/* Subtle floating close button */}
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-3.5 right-3.5 z-10 w-8 h-8 rounded-full flex items-center justify-center text-ink-400 hover:text-ink-800 dark:hover:text-white hover:bg-paper-200/70 dark:hover:bg-ink-700/70 transition-colors text-sm"
+          aria-label="Close modal"
         >
-          {/* Why Not Supported / Benefits Callout */}
-          {!isPushSupported ? (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/80 text-amber-950 dark:text-amber-200 space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-xs">
-                <BellRing className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>Why does it say &ldquo;Not Supported&rdquo;?</span>
-              </div>
-              <p className="text-[11px] leading-relaxed">
-                On <strong>iPhone / iPad (iOS)</strong>—or inside in-app browsers like WhatsApp—notifications are disabled inside regular browser tabs. <strong>Once you add Maamulat to your Home Screen</strong> using the 2 steps below and open it from there, push notifications and full offline mode will work!
-              </p>
+          ✕
+        </button>
+
+        {/* Welcoming Announcement Header */}
+        <div className="px-6 pt-6 pb-4 text-center flex-shrink-0">
+          <div className="mx-auto mb-3 w-12 h-12 rounded-2xl bg-sage-100/90 dark:bg-sage-950/70 border border-sage-200 dark:border-sage-800/80 flex items-center justify-center text-sage-700 dark:text-sage-300 shadow-soft-sm">
+            <Smartphone className="w-5 h-5" />
+          </div>
+
+          <h4 className="text-xl sm:text-2xl font-bold tracking-tight text-ink-900 dark:text-white leading-snug">
+            Install Maamulat
+          </h4>
+          <p className="arabic-text text-sm sm:text-base font-medium text-sage-700 dark:text-sage-300 mt-1">
+            معمولات کو اپنی ہوم اسکرین پر شامل کریں
+          </p>
+
+          {isPushSupported ? (
+            <div className="mt-3 flex items-center justify-center flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500 dark:text-ink-400">
+              <span className="inline-flex items-center gap-1.5">
+                <WifiOff className="w-3.5 h-3.5 text-sage-600 dark:text-sage-400" />
+                Works offline
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <BellRing className="w-3.5 h-3.5 text-amberGold-600 dark:text-amberGold-400" />
+                Daily reminders
+              </span>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="p-2.5 rounded-xl bg-sage-50 dark:bg-sage-950/40 border border-sage-200 dark:border-sage-800/80 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-sage-900 dark:text-sage-200 text-[11px]">
-                  <WifiOff className="w-3.5 h-3.5 text-sage-600 dark:text-sage-400 shrink-0" />
-                  <span>Works 100% Offline</span>
-                </div>
-                <p className="text-[10px] text-sage-800 dark:text-ink-300 leading-snug">
-                  Open and record your daily Maamulat anytime even without internet.
-                </p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-amberGold-50/80 dark:bg-amberGold-950/30 border border-amberGold-200 dark:border-amberGold-800/70 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-ink-900 dark:text-amberGold-200 text-[11px]">
-                  <BellRing className="w-3.5 h-3.5 text-amberGold-600 dark:text-amberGold-400 shrink-0" />
-                  <span>Daily Reminders</span>
-                </div>
-                <p className="text-[10px] text-ink-700 dark:text-ink-300 leading-snug">
-                  Receive timely daily reminders &amp; Duas in your local timezone on your phone.
-                </p>
-              </div>
-            </div>
+            <p className="mt-3 px-3 py-2 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+              Add Maamulat to your Home Screen first to enable push notifications and offline mode.
+            </p>
           )}
+        </div>
 
-          {/* Direct 1-Tap Install Banner if supported by Android/Desktop Chrome */}
+        {/* Scrollable Minimal Steps */}
+        <div
+          style={{ WebkitOverflowScrolling: 'touch' }}
+          className="overflow-y-auto overscroll-contain will-change-scroll flex-1 px-6 pb-4 space-y-4 text-xs text-ink-700 dark:text-ink-300"
+        >
+          {/* Direct 1-Tap Install CTA on supported browsers */}
           {installPrompt && !isStandalone && (
-            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <span className="text-xs font-bold text-emerald-950 dark:text-emerald-200 block">
-                  Ready for 1-Tap Install
-                </span>
-                <span className="text-[10px] text-emerald-800 dark:text-emerald-300 block">
-                  Install directly without opening browser menus:
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleNativeInstall}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 shadow-sm tap-bounce"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Install Now</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleNativeInstall}
+              className="w-full py-2.5 px-4 rounded-2xl bg-sage-600 hover:bg-sage-700 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-soft-sm tap-bounce transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              <span>Install App Now</span>
+            </button>
           )}
 
-          {/* Platform Tabs: iPhone (iOS) vs Android */}
-          <div className="flex items-center bg-paper-100 dark:bg-ink-900 p-1 rounded-xl border border-paper-200 dark:border-ink-700">
+          {/* Minimal Platform Switcher */}
+          <div className="flex items-center bg-paper-200/70 dark:bg-ink-900/80 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setActiveTab('ios')}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${activeTab === 'ios'
-                ? 'bg-white dark:bg-ink-750 text-ink-900 dark:text-white shadow-sm'
+              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${activeTab === 'ios'
+                ? 'bg-white dark:bg-ink-750 text-ink-900 dark:text-white shadow-soft-sm'
                 : 'text-ink-500 hover:text-ink-800 dark:hover:text-ink-200'
                 }`}
             >
-              <span>iPhone (Safari)</span>
+              iPhone (Safari)
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('android')}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${activeTab === 'android'
-                ? 'bg-white dark:bg-ink-750 text-ink-900 dark:text-white shadow-sm'
+              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${activeTab === 'android'
+                ? 'bg-white dark:bg-ink-750 text-ink-900 dark:text-white shadow-soft-sm'
                 : 'text-ink-500 hover:text-ink-800 dark:hover:text-ink-200'
                 }`}
             >
-              <span>Android (Chrome)</span>
+              Android (Chrome)
             </button>
           </div>
 
           {activeTab === 'ios' ? (
-            <div className="space-y-3 animate-fadeIn">
-              {/* In-App Browser Tip */}
-              <div className="px-3 py-2 rounded-xl bg-paper-100 dark:bg-ink-900 border border-paper-200 dark:border-ink-700 flex items-center gap-2 text-[11px] text-ink-600 dark:text-ink-300">
-                <ExternalLink className="w-3.5 h-3.5 text-sage-600 shrink-0" />
+            <div className="space-y-4 animate-fadeIn">
+              <p className="flex items-center gap-2 text-[11px] text-ink-500 dark:text-ink-400 px-0.5">
+                <ExternalLink className="w-3.5 h-3.5 text-sage-600 dark:text-sage-400 shrink-0" />
                 <span>
-                  Open this page in <strong>Safari</strong> (if opened inside WhatsApp, tap the compass icon in the bottom-right first).
+                  Open this page in <strong className="text-ink-700 dark:text-ink-200">Safari</strong> if you opened it inside WhatsApp.
                 </span>
-              </div>
+              </p>
 
-              {/* Step 1 Card with Screenshot Image */}
-              <div className="p-3 rounded-2xl bg-paper-50 dark:bg-ink-850 border border-paper-200 dark:border-ink-700 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-sage-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-sage-600/15 dark:bg-sage-500/20 text-sage-700 dark:text-sage-300 text-[11px] font-bold flex items-center justify-center shrink-0">
                     1
                   </span>
-                  <span className="font-bold text-ink-900 dark:text-white">
-                    Tap the Share icon at the bottom of Safari
+                  <span className="font-medium text-ink-900 dark:text-white">
+                    Tap the <strong>Share</strong> icon at the bottom
                   </span>
                 </div>
                 <img
                   src="/pwa-guide/ios-step-1.svg"
                   alt="iOS Safari Step 1: Tap the Share icon at the bottom toolbar"
-                  className="w-full rounded-xl border border-paper-300/80 dark:border-ink-700 shadow-soft-sm"
+                  className="w-full rounded-2xl border border-paper-200 dark:border-ink-700/80"
                   decoding="async"
                 />
               </div>
 
-              {/* Step 2 Card with Screenshot Image */}
-              <div className="p-3 rounded-2xl bg-paper-50 dark:bg-ink-850 border border-paper-200 dark:border-ink-700 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-sage-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-sage-600/15 dark:bg-sage-500/20 text-sage-700 dark:text-sage-300 text-[11px] font-bold flex items-center justify-center shrink-0">
                     2
                   </span>
-                  <span className="font-bold text-ink-900 dark:text-white">
-                    Scroll down &amp; tap &ldquo;Add to Home Screen&rdquo;
+                  <span className="font-medium text-ink-900 dark:text-white">
+                    Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>
                   </span>
                 </div>
                 <img
                   src="/pwa-guide/ios-step-2.svg"
                   alt="iOS Safari Step 2: Tap Add to Home Screen in the Share menu"
-                  className="w-full rounded-xl border border-paper-300/80 dark:border-ink-700 shadow-soft-sm"
+                  className="w-full rounded-2xl border border-paper-200 dark:border-ink-700/80"
                   decoding="async"
                 />
               </div>
 
-              {/* Step 3 Summary */}
-              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <p className="text-[11px] text-emerald-950 dark:text-emerald-200 leading-snug">
-                  <strong>Step 3:</strong> Tap <strong>Add</strong> in the top-right corner, launch <strong>معمولات</strong> from your Home Screen, and toggle on <strong>Daily Reminders</strong> in the Menu!
-                </p>
-              </div>
+              <p className="flex items-start gap-2 text-[11px] text-ink-500 dark:text-ink-400 pt-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-sage-600 dark:text-sage-400 shrink-0 mt-0.5" />
+                <span>
+                  Open <strong className="text-ink-700 dark:text-ink-200">معمولات</strong> from your Home Screen and enable <strong className="text-ink-700 dark:text-ink-200">Daily Reminders</strong> in Menu.
+                </span>
+              </p>
             </div>
           ) : (
-            <div className="space-y-3 animate-fadeIn">
-              {/* Step 1 Card with Screenshot Image */}
-              <div className="p-3 rounded-2xl bg-paper-50 dark:bg-ink-850 border border-paper-200 dark:border-ink-700 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-sage-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+            <div className="space-y-4 animate-fadeIn">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-sage-600/15 dark:bg-sage-500/20 text-sage-700 dark:text-sage-300 text-[11px] font-bold flex items-center justify-center shrink-0">
                     1
                   </span>
-                  <span className="font-bold text-ink-900 dark:text-white">
-                    Tap the 3-dot menu (⋮) in top-right of Chrome
+                  <span className="font-medium text-ink-900 dark:text-white">
+                    Tap the <strong>⋮ menu</strong> in the top-right
                   </span>
                 </div>
                 <img
                   src="/pwa-guide/android-step-1.svg"
                   alt="Android Chrome Step 1: Tap the three-dot menu icon in the top-right corner"
-                  className="w-full rounded-xl border border-paper-300/80 dark:border-ink-700 shadow-soft-sm"
+                  className="w-full rounded-2xl border border-paper-200 dark:border-ink-700/80"
                   decoding="async"
                 />
               </div>
 
-              {/* Step 2 Card with Screenshot Image */}
-              <div className="p-3 rounded-2xl bg-paper-50 dark:bg-ink-850 border border-paper-200 dark:border-ink-700 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-sage-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-sage-600/15 dark:bg-sage-500/20 text-sage-700 dark:text-sage-300 text-[11px] font-bold flex items-center justify-center shrink-0">
                     2
                   </span>
-                  <span className="font-bold text-ink-900 dark:text-white">
-                    Tap &ldquo;Install app&rdquo; (or &ldquo;Add to Home screen&rdquo;)
+                  <span className="font-medium text-ink-900 dark:text-white">
+                    Tap <strong>Install app</strong> (or <strong>Add to Home screen</strong>)
                   </span>
                 </div>
                 <img
                   src="/pwa-guide/android-step-2.svg"
                   alt="Android Chrome Step 2: Tap Install app or Add to Home screen from the menu"
-                  className="w-full rounded-xl border border-paper-300/80 dark:border-ink-700 shadow-soft-sm"
+                  className="w-full rounded-2xl border border-paper-200 dark:border-ink-700/80"
                   decoding="async"
                 />
               </div>
 
-              {/* Step 3 Summary */}
-              <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <p className="text-[11px] text-emerald-950 dark:text-emerald-200 leading-snug">
-                  <strong>Step 3:</strong> Confirm by tapping <strong>Install</strong>, open <strong>معمولات</strong> from your Home Screen, and enable <strong>Daily Reminders</strong> in the Menu!
-                </p>
-              </div>
+              <p className="flex items-start gap-2 text-[11px] text-ink-500 dark:text-ink-400 pt-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-sage-600 dark:text-sage-400 shrink-0 mt-0.5" />
+                <span>
+                  Open <strong className="text-ink-700 dark:text-ink-200">معمولات</strong> from your Home Screen and enable <strong className="text-ink-700 dark:text-ink-200">Daily Reminders</strong> in Menu.
+                </span>
+              </p>
             </div>
           )}
         </div>
 
-        {/* Modal Footer */}
-        <div className="pt-2.5 flex-shrink-0">
+        {/* Clean Footer Action */}
+        <div className="px-6 py-4 border-t border-paper-200/80 dark:border-ink-800 flex-shrink-0 bg-paper-50/90 dark:bg-ink-850/90">
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-2.5 rounded-xl bg-sage-600 hover:bg-sage-700 text-white text-xs font-semibold transition-colors tap-bounce"
+            className={`w-full py-2.5 rounded-2xl text-xs sm:text-sm font-semibold transition-colors tap-bounce ${installPrompt && !isStandalone
+              ? 'text-ink-600 dark:text-ink-300 hover:bg-paper-200/70 dark:hover:bg-ink-800'
+              : 'bg-sage-600 hover:bg-sage-700 text-white shadow-soft-sm'
+              }`}
           >
-            Got It (<span className="arabic-text">جزاک اللہ خیراً</span>)
+            {installPrompt && !isStandalone ? (
+              'Maybe Later'
+            ) : (
+              <>
+                Got It (<span className="arabic-text">جزاک اللہ خیراً</span>)
+              </>
+            )}
           </button>
         </div>
       </div>

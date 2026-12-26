@@ -73,7 +73,7 @@ export const MaamulatTaskRow: React.FC<MaamulatTaskRowProps> = ({
             <div className="flex items-center gap-x-1.5 gap-y-0 flex-wrap">
               <span className="text-sm select-none">{task.emoji}</span>
               <span
-                className={`urdu-text text-base font-bold leading-snug transition-colors ${task.completed
+                className={`arabic-text text-base font-bold leading-snug transition-colors ${task.completed
                   ? 'text-sage-900 dark:text-sage-200 opacity-85'
                   : 'text-ink-900 dark:text-white'
                   }`}
@@ -119,7 +119,7 @@ export const MaamulatTaskRow: React.FC<MaamulatTaskRowProps> = ({
                   title="Change Tilawat measure / مقدار تبدیل کریں"
                 >
                   <Pencil className="w-2.5 h-2.5" />
-                  <span className="urdu-text text-xs">تبدیل</span>
+                  <span className="arabic-text text-xs">تبدیل</span>
                 </button>
               )}
             </div>
@@ -194,7 +194,7 @@ export const MaamulatTaskRow: React.FC<MaamulatTaskRowProps> = ({
       {/* Info Tooltip Popover */}
       {showTooltip && task.infoTooltip && (
         <div className="mt-1.5 p-3.5 rounded-xl bg-paper-100 dark:bg-ink-800 border border-paper-300 dark:border-ink-700 text-xs text-ink-800 dark:text-ink-200 shadow-soft-sm animate-fadeIn flex items-start justify-between gap-2.5">
-          <div className="urdu-text leading-relaxed text-right flex-1 whitespace-pre-line">
+          <div className="arabic-text leading-relaxed text-right flex-1 whitespace-pre-line">
             <span className="font-bold block text-sm mb-1.5 text-sage-800 dark:text-sage-300">
               {task.urduTitle} — طریقہ، فضیلت و رہنمائی:
             </span>

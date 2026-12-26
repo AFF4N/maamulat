@@ -111,7 +111,7 @@ const TimePresetBox: React.FC<TimePresetBoxProps> = ({
           <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-700 dark:text-ink-300">
             {icon}
             <span>{englishLabel}</span>
-            <span className="urdu-text text-sm font-bold">{urduLabel}</span>
+            <span className="arabic-text text-sm font-bold">{urduLabel}</span>
           </div>
           <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${badgeClasses}`} dir="ltr">
             {displayTime}
@@ -292,7 +292,7 @@ export const SleepWakeCard: React.FC<SleepWakeCardProps> = ({
           <span className="text-lg flex-shrink-0 select-none">🟤</span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-row-reverse items-baseline justify-between gap-2">
-              <h2 className="urdu-text text-lg sm:text-xl font-bold text-ink-900 dark:text-white leading-tight">
+              <h2 className="arabic-text text-lg sm:text-xl font-bold text-ink-900 dark:text-white leading-tight">
                 سونے اور جاگنے کا وقت
               </h2>
               <span className="text-xs text-ink-500 dark:text-ink-400 font-medium">

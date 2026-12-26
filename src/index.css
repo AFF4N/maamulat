@@ -6,12 +6,11 @@
 
 @layer base {
   :root {
-    /* Urdu font token — revert to 'Noto Naskh Arabic', 'Amiri' if needed */
-    --app-font-urdu: 'Gulzar';
-    --app-font-arabic: 'Noto Naskh Arabic', 'Amiri', serif;
-    --app-font-sans: 'Plus Jakarta Sans', var(--app-font-urdu), system-ui, sans-serif;
-    --app-font-serif: 'Fraunces', var(--app-font-urdu), Georgia, serif;
-    --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', var(--app-font-urdu), 'Courier New', monospace;
+    /* Primary Arabic/Urdu font token — swap this single var to change it across the app */
+    --app-font-arabic: 'Baloo Bhaijaan 2', 'Noto Naskh Arabic', 'Amiri';
+    --app-font-sans: 'Plus Jakarta Sans', var(--app-font-arabic), system-ui, sans-serif;
+    --app-font-serif: 'Fraunces', var(--app-font-arabic), Georgia, serif;
+    --app-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', var(--app-font-arabic), 'Courier New', monospace;
   }
 
   body {
@@ -28,17 +27,12 @@
 
 /* Custom subtle parchment texture & animations */
 .arabic-text {
-  font-family: var(--app-font-arabic);
-  direction: rtl;
-}
-
-.urdu-text {
-  font-family: var(--app-font-urdu), serif;
+  font-family: var(--app-font-arabic), serif;
   direction: rtl;
 }
 
 .bilingual-urdu {
-  font-family: var(--app-font-urdu), serif;
+  font-family: var(--app-font-arabic), serif;
 }
 
 .serif-display {

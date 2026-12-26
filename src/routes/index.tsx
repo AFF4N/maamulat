@@ -10,6 +10,7 @@ import { MaamulatCategoryCard } from '../components/MaamulatCategoryCard';
 import { SleepWakeCard } from '../components/SleepWakeCard';
 import { MurrabiAccountability } from '../components/MurrabiAccountability';
 import { PrivacyFooter } from '../components/PrivacyFooter';
+import { PwaInstallGuideModal } from '../components/PwaInstallGuideModal';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { formatShortDate } from '../utils/dateUtils';
 import { DEFAULT_SLEEP_TIME, DEFAULT_WAKE_TIME } from '../utils/defaultTasks';
@@ -20,6 +21,8 @@ const TaskCustomizerScreen = lazy(() =>
 const AdminDashboard = lazy(() =>
   import('../components/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
 );
+
+const INSTALL_PROMPT_DISMISSED_KEY = 'maamulat_install_prompt_dismissed';
 
 interface AppRouterProps {
   maamulat: ReturnType<typeof useMaamulat>;
@@ -76,6 +79,28 @@ export const AppRouter: React.FC<AppRouterProps> = ({
     }
     return false;
   });
+
+  const [showFirstVisitInstallPrompt, setShowFirstVisitInstallPrompt] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (isStandalone || window.location.search.includes('action=missing-reports')) return false;
+    try {
+      return localStorage.getItem(INSTALL_PROMPT_DISMISSED_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleDismissInstallPrompt = () => {
+    setShowFirstVisitInstallPrompt(false);
+    try {
+      localStorage.setItem(INSTALL_PROMPT_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted private browsing modes
+    }
+  };
 
   useEffect(() => {
     if (showMissingBanner && typeof window !== 'undefined') {
@@ -208,7 +233,7 @@ export const AppRouter: React.FC<AppRouterProps> = ({
                     </span>
                   </div>
 
-                  <p className="urdu-text text-xs text-sage-700 dark:text-sage-300 mt-0.5">
+                  <p className="arabic-text text-xs text-sage-700 dark:text-sage-300 mt-0.5">
                     {uncheckedTasks.length === 0
                       ? 'ماشاء اللہ! آج کے تمام معمولات مکمل ہو چکے ہیں۔'
                       : 'آج کے نامکمل معمولات کی فہرست'}
@@ -359,6 +384,12 @@ export const AppRouter: React.FC<AppRouterProps> = ({
 
         {/* Floating Scroll To Top Button */}
         <ScrollToTop />
+
+        {/* First-visit PWA Install Prompt (shown once until dismissed, skipped in standalone mode) */}
+        <PwaInstallGuideModal
+          isOpen={showFirstVisitInstallPrompt}
+          onClose={handleDismissInstallPrompt}
+        />
       </main>
     </div>
   );

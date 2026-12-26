@@ -124,7 +124,7 @@ export const NewCategoryCard: React.FC<NewCategoryCardProps> = ({
               value={newUrdu}
               onChange={(e) => setNewUrdu(e.target.value)}
               placeholder="سیکشن کا نام اردو میں (e.g. مطالعہ کتب)"
-              className="urdu-text text-left text-xs px-3 py-2 rounded-xl border border-paper-300 dark:border-ink-700 bg-white dark:bg-ink-800 focus:outline-none focus:ring-1 focus:ring-sage-500 text-ink-900 dark:text-white"
+              className="arabic-text text-left text-xs px-3 py-2 rounded-xl border border-paper-300 dark:border-ink-700 bg-white dark:bg-ink-800 focus:outline-none focus:ring-1 focus:ring-sage-500 text-ink-900 dark:text-white"
             />
           </div>
           <div className="flex items-center justify-between pt-1">

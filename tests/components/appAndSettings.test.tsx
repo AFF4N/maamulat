@@ -47,6 +47,34 @@ describe('settings and application shell', () => {
     const { container } = render(<PrivacyFooter />)
     expect(container.textContent?.length).toBeGreaterThan(0)
   })
+  it('shows the install prompt once for a new browser user and stays dismissed afterwards', async () => {
+    const { unmount } = render(<App />)
+    const dialogName = 'App Installation & Offline Notifications Guide'
+    expect(screen.getByRole('dialog', { name: dialogName })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument())
+    expect(localStorage.getItem('maamulat_install_prompt_dismissed')).toBe('1')
+    unmount()
+
+    render(<App />)
+    expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument()
+  })
+  it('skips the first-visit install prompt when already running in standalone PWA mode', () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === '(display-mode: standalone)',
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })))
+    render(<App />)
+    expect(
+      screen.queryByRole('dialog', { name: 'App Installation & Offline Notifications Guide' })
+    ).not.toBeInTheDocument()
+  })
 })
 
 describe('mentor report', () => {

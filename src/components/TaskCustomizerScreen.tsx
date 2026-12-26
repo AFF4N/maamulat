@@ -477,7 +477,7 @@ export const TaskCustomizerScreen: React.FC<TaskCustomizerScreenProps> = ({
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink-900 dark:text-white">
               Customize Maamulat
             </h1>
-            <span className="urdu-text text-left text-sm sm:text-base font-semibold text-sage-700 dark:text-sage-400">
+            <span className="arabic-text text-left text-sm sm:text-base font-semibold text-sage-700 dark:text-sage-400">
               (معمولات کی تخصیص و سیٹنگز)
             </span>
           </div>
